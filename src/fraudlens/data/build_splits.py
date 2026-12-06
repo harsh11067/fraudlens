@@ -8,6 +8,7 @@ shown everywhere a number is displayed.
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import json
 import subprocess
@@ -31,9 +32,22 @@ def _read(path_noext: Path) -> pd.DataFrame:
     csv, pq = path_noext.with_suffix(".csv"), path_noext.with_suffix(".parquet")
     if pq.exists():
         return pd.read_parquet(pq)
-    df = pd.read_csv(csv, low_memory=False)
-    floats = df.select_dtypes("float64").columns
-    df[floats] = df[floats].astype("float32")             # halves memory for 400+ columns
+    # Parse numerics straight to float32: the IEEE-CIS files have 400+ columns and a float64 pass
+    # would peak near 4 GB. String columns are found from a sample; ids stay integer.
+    sample = pd.read_csv(csv, nrows=20000, low_memory=False)
+    ints = {"TransactionID", "TransactionDT", "isFraud"}
+    known_str = {"ProductCD", "card4", "card6", "P_emaildomain", "R_emaildomain", "DeviceType", "DeviceInfo",
+                 *[f"M{i}" for i in range(1, 10)],
+                 *[f"id{sep}{i}" for sep in ("_", "-") for i in (12, 15, 16, 23, 27, 28, 29, 30, 31, 33, 34, 35, 36, 37, 38)]}
+    dtypes = {c: ("int64" if c in ints else "object" if (c in known_str or sample[c].dtype == object) else "float32")
+              for c in sample.columns}
+    try:
+        df = pd.read_csv(csv, dtype=dtypes, low_memory=False)
+    except ValueError:                                      # an unexpected string column: infer, then downcast
+        df = pd.read_csv(csv, low_memory=False)
+        floats = df.select_dtypes("float64").columns
+        df[floats] = df[floats].astype("float32")
+    df.to_parquet(pq, index=False)                          # cache next to the CSV for re-runs (data/ is git-ignored)
     return df
 
 
@@ -94,6 +108,8 @@ def build(source: str | None = None) -> dict:
                           "answer_key": sha256(sealed / "answer_key.parquet")}
 
     # Unlabelled pool for self-supervised pretraining (Stretch A): Kaggle's test files.
+    del df, part
+    gc.collect()                                            # free the labelled frame before loading the pool
     try:
         unl = load_raw(source, "test").sort_values("TransactionDT", kind="mergesort").reset_index(drop=True)
         unl = add_velocity(add_derived(unl))
