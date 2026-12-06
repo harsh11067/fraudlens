@@ -86,9 +86,10 @@ def main() -> None:
     manifest = json.loads((ROOT / "artifacts" / "splits" / "manifest.json").read_text())
     if manifest.get("source") != "synth":
         sys.exit(f"the active pipeline is {manifest.get('source')!r}: its rows would be published. Deploy from a synth checkout.")
-    if OUT.exists():
-        shutil.rmtree(OUT)
-    OUT.mkdir()
+    OUT.mkdir(exist_ok=True)
+    for child in OUT.iterdir():                      # keep .vercel/ (the project link) across rebuilds
+        if child.name != ".vercel":
+            shutil.rmtree(child) if child.is_dir() else child.unlink()
 
     if not a.skip_web_build:
         subprocess.run(["npm", "run", "build"], cwd=ROOT / "web", check=True)
@@ -131,7 +132,7 @@ def main() -> None:
         + "".join(f'  "{d}",\n' for d in [f"torch @ {TORCH}"] + PINS)
         + ']\n\n[tool.vercel]\nentrypoint = "app:app"\n')
     (OUT / "vercel.json").write_text(json.dumps(VERCEL_JSON, indent=2) + "\n")
-    (OUT / ".vercelignore").write_text(".venv\n__pycache__\n*.pyc\n")
+    (OUT / ".vercelignore").write_text(".venv\n__pycache__\n*.pyc\n.env*\n.gitignore\n")
 
     size = sum(f.stat().st_size for f in OUT.rglob("*") if f.is_file())
     print(f"deploy/ ready: {size / 2**20:.0f} MB of files before dependencies")

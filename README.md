@@ -7,6 +7,8 @@ risk. Around the model sits a web app where anyone can challenge it live on a **
 transaction, make your own call, and both calls are locked with a SHA-256 commitment *before* the answer key is
 opened.
 
+**Live:** https://fraudlens-two-iota.vercel.app (FraudLens-Synth model; see *Hosting* below).
+
 > **Data note.** The repository ships with **FraudLens-Synth**, a simulator that reproduces the structure of the
 > IEEE-CIS Fraud Detection dataset (every named column plus V1–V114, the identity join, NaN patterns and account-level
 > label propagation). Kaggle's terms do not allow the real rows to be redistributed. Every page and report is badged
@@ -67,6 +69,19 @@ make all-ieee       # download, rebuild the split, retrain, re-evaluate, rebuild
 
 The pipeline detects `data/raw/ieee/train_transaction.csv` and switches automatically. Never commit anything
 under `data/`; the `.gitignore` already excludes it.
+
+### Hosting (Vercel)
+
+```bash
+python scripts/build_deploy.py          # assembles deploy/: one FastAPI function + the front end as static files
+cd deploy && npx vercel link --yes --project fraudlens
+npx vercel env add FRAUDLENS_SECRET production --sensitive     # random; signs the challenge tokens
+npx vercel env add VERCEL_SUPPORT_LARGE_FUNCTIONS production   # value 1: CPU torch puts the bundle near 1.2 GB
+npx vercel deploy --prod
+```
+
+The hosted copy is read-only: sessions travel as signed tokens, live retraining is off, and uploads are capped at
+4 MB. The script refuses to build from a non-synthetic pipeline, because the challenge shows rows one by one.
 
 ### Blind mode (for an examiner)
 
