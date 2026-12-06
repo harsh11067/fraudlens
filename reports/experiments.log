@@ -1,0 +1,89 @@
+== search (V2, seed 0)
+search0_V2_s0                val PR-AUC 0.8716  ROC 0.9687  epoch 2
+search1_V2_s0                val PR-AUC 0.8727  ROC 0.9697  epoch 3
+search2_V2_s0                val PR-AUC 0.8748  ROC 0.9695  epoch 3
+search3_V2_s0                val PR-AUC 0.8704  ROC 0.9687  epoch 1
+search4_V2_s0                val PR-AUC 0.8739  ROC 0.9715  epoch 2
+search5_V2_s0                val PR-AUC 0.8779  ROC 0.9684  epoch 5
+search6_V2_s0                val PR-AUC 0.8730  ROC 0.9704  epoch 2
+search7_V2_s0                val PR-AUC 0.8750  ROC 0.9703  epoch 3
+== top-2 x 5 seeds
+search5_V2_s1                val PR-AUC 0.8759  ROC 0.9702  epoch 3
+search5_V2_s2                val PR-AUC 0.8749  ROC 0.9718  epoch 2
+search5_V2_s3                val PR-AUC 0.8760  ROC 0.9686  epoch 3
+search5_V2_s4                val PR-AUC 0.8754  ROC 0.9701  epoch 4
+search7_V2_s1                val PR-AUC 0.8732  ROC 0.9693  epoch 5
+search7_V2_s2                val PR-AUC 0.8732  ROC 0.9684  epoch 4
+search7_V2_s3                val PR-AUC 0.8714  ROC 0.9671  epoch 5
+search7_V2_s4                val PR-AUC 0.8730  ROC 0.9683  epoch 2
+winner: search5 {'d': 32, 'n_layers': 4, 'n_heads': 4, 'lr': 0.001, 'wd': 0.0001, 'pos_weight': 5.0, 'attn_drop': 0.2, 'ff_drop': 0.1, 'mlp_drop': 0.1, 'mlp_hidden': (1024, 512)}
+== variants x 5 seeds
+V0_s0                        val PR-AUC 0.8667  ROC 0.9697  epoch 1
+V0_s1                        val PR-AUC 0.8717  ROC 0.9697  epoch 2
+V0_s2                        val PR-AUC 0.8689  ROC 0.9697  epoch 1
+V0_s3                        val PR-AUC 0.8671  ROC 0.9689  epoch 1
+V0_s4                        val PR-AUC 0.8661  ROC 0.9699  epoch 2
+V0_v2_s0                     val PR-AUC 0.8674  ROC 0.9700  epoch 1
+V0_v2_s1                     val PR-AUC 0.8710  ROC 0.9700  epoch 2
+V0_v2_s2                     val PR-AUC 0.8697  ROC 0.9696  epoch 1
+V0_v2_s3                     val PR-AUC 0.8690  ROC 0.9688  epoch 1
+V0_v2_s4                     val PR-AUC 0.8687  ROC 0.9707  epoch 2
+V0_v3_s0                     val PR-AUC 0.8707  ROC 0.9705  epoch 3
+V0_v3_s1                     val PR-AUC 0.8742  ROC 0.9734  epoch 2
+V0_v3_s2                     val PR-AUC 0.8730  ROC 0.9720  epoch 1
+V0_v3_s3                     val PR-AUC 0.8716  ROC 0.9711  epoch 1
+V0_v3_s4                     val PR-AUC 0.8725  ROC 0.9738  epoch 2
+V1_s0                        val PR-AUC 0.8776  ROC 0.9697  epoch 3
+V1_s1                        val PR-AUC 0.8723  ROC 0.9700  epoch 2
+V1_s2                        val PR-AUC 0.8739  ROC 0.9706  epoch 2
+V1_s3                        val PR-AUC 0.8758  ROC 0.9707  epoch 3
+V1_s4                        val PR-AUC 0.8757  ROC 0.9704  epoch 2
+V3_s0                        val PR-AUC 0.8796  ROC 0.9751  epoch 2
+V3_s1                        val PR-AUC 0.8774  ROC 0.9734  epoch 3
+V3_s2                        val PR-AUC 0.8790  ROC 0.9752  epoch 2
+V3_s3                        val PR-AUC 0.8775  ROC 0.9706  epoch 6
+V3_s4                        val PR-AUC 0.8782  ROC 0.9719  epoch 5
+== RTD pretraining on feature set v3
+  rtd {'epoch': 1, 'rtd_loss': 0.4482807217064791, 'rtd_acc': 0.8316331538656465}
+  rtd {'epoch': 2, 'rtd_loss': 0.2563573615724405, 'rtd_acc': 0.8959652400978337}
+  rtd {'epoch': 3, 'rtd_loss': 0.24126944341813056, 'rtd_acc': 0.8996824028922155}
+  rtd {'epoch': 4, 'rtd_loss': 0.23042924417124694, 'rtd_acc': 0.9034041123321249}
+  rtd {'epoch': 5, 'rtd_loss': 0.22618917862223756, 'rtd_acc': 0.9047091143258724}
+  rtd {'epoch': 6, 'rtd_loss': 0.22409690424325718, 'rtd_acc': 0.9054677038642271}
+  rtd {'epoch': 7, 'rtd_loss': 0.2231390794025855, 'rtd_acc': 0.905867815224512}
+  rtd {'epoch': 8, 'rtd_loss': 0.22262840593030664, 'rtd_acc': 0.9060360449299076}
+V4_s0                        val PR-AUC 0.8757  ROC 0.9716  epoch 2
+V4_s1                        val PR-AUC 0.8767  ROC 0.9731  epoch 3
+V4_s2                        val PR-AUC 0.8781  ROC 0.9723  epoch 4
+V4_s3                        val PR-AUC 0.8772  ROC 0.9722  epoch 3
+V4_s4                        val PR-AUC 0.8774  ROC 0.9726  epoch 4
+== label efficiency
+LE001_scr_s0                 val PR-AUC 0.8333  ROC 0.9624  epoch 16
+LE001_scr_s1                 val PR-AUC 0.8320  ROC 0.9633  epoch 16
+LE001_scr_s2                 val PR-AUC 0.8258  ROC 0.9609  epoch 12
+LE001_pre_s0                 val PR-AUC 0.8437  ROC 0.9655  epoch 16
+LE001_pre_s1                 val PR-AUC 0.8489  ROC 0.9650  epoch 16
+LE001_pre_s2                 val PR-AUC 0.8359  ROC 0.9629  epoch 15
+LE005_scr_s0                 val PR-AUC 0.8648  ROC 0.9657  epoch 4
+LE005_scr_s1                 val PR-AUC 0.8560  ROC 0.9655  epoch 3
+LE005_scr_s2                 val PR-AUC 0.8607  ROC 0.9654  epoch 5
+LE005_pre_s0                 val PR-AUC 0.8679  ROC 0.9667  epoch 5
+LE005_pre_s1                 val PR-AUC 0.8654  ROC 0.9688  epoch 5
+LE005_pre_s2                 val PR-AUC 0.8667  ROC 0.9670  epoch 5
+LE010_scr_s0                 val PR-AUC 0.8684  ROC 0.9676  epoch 3
+LE010_scr_s1                 val PR-AUC 0.8674  ROC 0.9680  epoch 3
+LE010_scr_s2                 val PR-AUC 0.8661  ROC 0.9666  epoch 3
+LE010_pre_s0                 val PR-AUC 0.8702  ROC 0.9698  epoch 5
+LE010_pre_s1                 val PR-AUC 0.8675  ROC 0.9687  epoch 3
+LE010_pre_s2                 val PR-AUC 0.8703  ROC 0.9681  epoch 3
+LE025_scr_s0                 val PR-AUC 0.8726  ROC 0.9695  epoch 3
+LE025_scr_s1                 val PR-AUC 0.8698  ROC 0.9693  epoch 2
+LE025_scr_s2                 val PR-AUC 0.8675  ROC 0.9675  epoch 2
+LE025_pre_s0                 val PR-AUC 0.8744  ROC 0.9698  epoch 4
+LE025_pre_s1                 val PR-AUC 0.8740  ROC 0.9694  epoch 4
+LE025_pre_s2                 val PR-AUC 0.8711  ROC 0.9688  epoch 3
+== sanity models
+S1_shuffled_s0               val PR-AUC 0.0689  ROC 0.4646  epoch 6
+S2_id_only_s0                val PR-AUC 0.0609  ROC 0.5000  epoch 1
+S3_dt_only_s0                val PR-AUC 0.0609  ROC 0.5000  epoch 1
+== selected V3 -> V3_s0 (val PR-AUC mean 0.8783)
