@@ -1,8 +1,13 @@
 import { useRef, useState } from 'react'
-import { fmt, type Json } from '../lib/api'
+import { api, fmt, type Json } from '../lib/api'
+import { useAsync } from '../lib/ui'
 import { LineChart } from './charts'
 
-export default function Retrain(_: { meta: Json | null }) {
+export default function Retrain({ meta }: { meta: Json | null }) {
+  return meta && meta.live_training === false ? <RecordedTraining /> : <LiveRetrain />
+}
+
+function LiveRetrain() {
   const [seed, setSeed] = useState(7)
   const [rows, setRows] = useState(100000)
   const [epochs, setEpochs] = useState(3)
@@ -66,6 +71,39 @@ export default function Retrain(_: { meta: Json | null }) {
           {series.length ? (
             <LineChart series={series} xLabel="Epoch" yLabel="Validation PR-AUC" height={300} yFmt={(v) => fmt.p(v, 3)} />
           ) : <div className="empty">Validation PR-AUC appears here after every epoch.</div>}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/** Where the host cannot train (no GPU, no training arrays), show the recorded runs instead of a dead button. */
+function RecordedTraining() {
+  const tr = useAsync(() => api.web('training.json'), [])
+  const d = (tr.data ?? {}) as Json
+  const tones: Record<string, string> = { selected: 'var(--ink)', 'transformer removed': 'var(--partner)' }
+  const series = ['selected', 'transformer removed'].filter((k) => d[k]?.length).map((k) => ({
+    name: k === 'selected' ? 'selected model' : 'same model, attention removed', color: tones[k], hollow: k !== 'selected',
+    points: (d[k] as Json[]).map((e) => ({ x: e.epoch, y: e.val_pr_auc })),
+  }))
+  const secs = (d.selected as Json[] | undefined)?.reduce((s, e) => s + (e.seconds ?? 0), 0)
+  return (
+    <section className="exhibit" id="retrain" aria-labelledby="retrain-title">
+      <div className="exhibit-head">
+        <h2 id="retrain-title">Retrain it from scratch, with your seed</h2>
+        <p>Live retraining needs the training set and a GPU, so this hosted copy does not offer it. On a local install
+          (<span className="mono">make setup data train</span>, then <span className="mono">make serve</span>) the same panel
+          trains a fresh model while you watch. Below are the recorded runs behind the model on this page.</p>
+      </div>
+      <div className="grid g-side-main">
+        <div className="block">
+          <p className="sidenote">Each line is validation PR-AUC after every epoch, read from the run logs.
+            {secs ? <> The selected model took {fmt.int(secs)} s of training on an RTX 3050 laptop GPU.</> : null} Early
+            stopping keeps the best epoch, so the curves can dip at the end without changing the shipped weights.</p>
+        </div>
+        <div className="block">
+          {series.length ? <LineChart series={series} xLabel="Epoch" yLabel="Validation PR-AUC" height={300} yFmt={(v) => fmt.p(v, 3)} />
+            : <div className="empty">{tr.error ?? 'Loading the run logs…'}</div>}
         </div>
       </div>
     </section>

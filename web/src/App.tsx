@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import Lenis from 'lenis'
-import { api, prefersReducedMotion, type Json } from './lib/api'
+import { api, prefersReducedMotion, type Json, type Subject } from './lib/api'
 import Challenge from './components/Challenge'
 import Inside from './components/Inside'
 import Terrain from './components/Terrain'
@@ -8,18 +8,20 @@ import Evidence from './components/Evidence'
 import Retrain from './components/Retrain'
 import ScoreFile from './components/ScoreFile'
 import Method from './components/Method'
+import InputLab from './components/InputLab'
 
 const SECTIONS = [
   ['challenge', 'A', 'Challenge'],
-  ['inside', 'B', 'Inside a decision'],
-  ['terrain', 'C', 'Risk terrain'],
-  ['evidence', 'D', 'Evidence'],
-  ['retrain', 'E', 'Retrain'],
-  ['score', 'F', 'Score a file'],
-  ['method', 'G', 'Method & limits'],
+  ['write', 'B', 'Write a transaction'],
+  ['inside', 'C', 'Inside a decision'],
+  ['terrain', 'D', 'Risk terrain'],
+  ['evidence', 'E', 'Evidence'],
+  ['retrain', 'F', 'Retrain'],
+  ['score', 'G', 'Score a file'],
+  ['method', 'H', 'Method & limits'],
 ] as const
 
-type Ref = { split: string; tid: number; session?: string }
+type Ref = Subject
 
 export default function App() {
   const [meta, setMeta] = useState<Json | null>(null)
@@ -75,7 +77,8 @@ export default function App() {
         </nav>
         <main>
           <Challenge meta={meta} onInspect={inspect} />
-          <InsideBridge focus={focus} subject={subject} setSubject={setSubject} />
+          <InputLab onInspect={inspect} />
+          <InsideBridge focus={focus} subject={subject} setSubject={setSubject} mainRun={meta?.run_id} />
           <Evidence meta={meta} />
           <Retrain meta={meta} />
           <ScoreFile />
@@ -91,10 +94,10 @@ export default function App() {
 }
 
 // Inside and Terrain look at the same transaction: picking one in "Inside" moves the terrain too.
-function InsideBridge({ focus, subject, setSubject }: { focus: Ref | null; subject: Ref | null; setSubject: (r: Ref) => void }) {
+function InsideBridge({ focus, subject, setSubject, mainRun }: { focus: Ref | null; subject: Ref | null; setSubject: (r: Ref) => void; mainRun?: string }) {
   return (
     <>
-      <Inside focus={focus} onSubject={setSubject} />
+      <Inside focus={focus} onSubject={setSubject} mainRun={mainRun} />
       <Terrain subject={subject} />
     </>
   )

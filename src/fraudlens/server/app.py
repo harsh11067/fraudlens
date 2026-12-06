@@ -524,7 +524,7 @@ def input_options():
             "addr1": voc("addr1", 8), "device": list(DEVICE_PRESETS),
             "D1_typical": {k: v["transaction"].get("D1") for k, v in prods.items()},
             "product_rows": {k: v["rows"] for k, v in prods.items()}, "threshold": IL.th["t_f1"] if IL.th else None,
-            "bands": {k: IL.th[k] for k in ("t_b1", "t_b2") if IL.th and k in IL.th}, **_input_meta()}
+            "bands": {k: IL.th[k] for k in ("t_b1", "t_b2", "t_b5") if IL.th and k in IL.th}, **_input_meta()}
 
 
 # ---------------------------------------------------------------- live retrain (SSE)

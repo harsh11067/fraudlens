@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { api, fmt, type Json } from '../lib/api'
+import { api, fmt, subjectBody, type Json, type Subject } from '../lib/api'
 import { glsl, tooltip, useAsync } from '../lib/ui'
 import { DeltaBars } from './charts'
 
@@ -124,10 +124,10 @@ const FEATURED_NAMES: Record<string, string> = {
   high_fraud: 'Caught fraud', false_alarm: 'False alarm', borderline: 'Borderline', missed_fraud: 'Missed fraud', clear_legit: 'Clear legitimate',
 }
 
-export default function Inside({ focus, onSubject }: { focus: { split: string; tid: number; session?: string } | null; onSubject: (r: { split: string; tid: number; session?: string }) => void }) {
+export default function Inside({ focus, onSubject, mainRun }: { focus: Subject | null; onSubject: (r: Subject) => void; mainRun?: string }) {
   const featured = useAsync(() => api.featured(), [])
   const meanAtt = useAsync(() => api.web('attention_mean.json'), [])
-  const [ref, setRef] = useState<{ split: string; tid: number; session?: string } | null>(null)
+  const [ref, setRef] = useState<Subject | null>(null)
   const [ex, setEx] = useState<Json | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [mode, setMode] = useState<Mode>({ kind: 'layer', layer: 0, head: 'avg' })
@@ -145,7 +145,7 @@ export default function Inside({ focus, onSubject }: { focus: { split: string; t
     if (!ref) return
     onSubject(ref)
     setErr(null)
-    api.explain({ split: ref.split, TransactionID: ref.tid, session_id: ref.session }).then(setEx, (e) => setErr(e.message))
+    api.explain(subjectBody(ref)).then(setEx, (e) => setErr(e.message))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ref])
 
@@ -188,6 +188,9 @@ export default function Inside({ focus, onSubject }: { focus: { split: string; t
         {focus && focus.split === 'test' && (
           <button className="chip" aria-pressed={ref?.tid === focus.tid} onClick={() => setRef(focus)}>From your challenge · №{focus.tid}</button>
         )}
+        {focus?.fields && (
+          <button className="chip" aria-pressed={ref === focus} onClick={() => setRef(focus)}>The transaction you wrote</button>
+        )}
       </div>
       {err && <p className="error">{err}</p>}
 
@@ -196,13 +199,15 @@ export default function Inside({ focus, onSubject }: { focus: { split: string; t
           <div className="block">
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '0.8rem' }}>
               <div>
-                <span className="mono" style={{ color: 'var(--fraud)' }}>№ {f.TransactionID}</span>{' '}
+                {ref?.fields ? <span className="mono" style={{ color: 'var(--uv)' }}>Written by you</span>
+                  : <span className="mono" style={{ color: 'var(--fraud)' }}>№ {f.TransactionID}</span>}{' '}
                 <span className="num">{fmt.money(f.TransactionAmt)} · {f.ProductCD} · {f.card4 ?? '—'} {f.card6 ?? ''} · {f.P_emaildomain ?? 'no email'} · {f.DeviceType ?? 'no device'}</span>
               </div>
               <div className="num" style={{ fontWeight: 600 }}>
                 {fmt.pct(ex.prob, 1)} <span className="muted" style={{ fontWeight: 400 }}>{ex.decision === 'flag' ? 'flagged' : 'passed'}</span>
                 {ex.label != null && <span style={{ marginLeft: '0.8rem', color: ex.label ? 'var(--fraud)' : 'var(--legit)' }}>truth: {ex.label ? 'fraud' : 'legitimate'}</span>}
                 {ex.label == null && ref?.split === 'test' && <span className="faint" style={{ marginLeft: '0.8rem', fontWeight: 400 }}>label sealed</span>}
+                {ref?.fields && <span className="faint" style={{ marginLeft: '0.8rem', fontWeight: 400 }}>no label: it never happened</span>}
               </div>
             </div>
             <div className="row tight" style={{ marginBottom: '0.8rem' }}>
@@ -212,7 +217,7 @@ export default function Inside({ focus, onSubject }: { focus: { split: string; t
               ))}
               <button className="chip" aria-pressed={mode.kind === 'rollout'} onClick={() => setMode({ kind: 'rollout' })}>Rollout through all layers</button>
               <button className="chip" aria-pressed={mode.kind === 'contrast'} onClick={() => setMode({ kind: 'contrast', layer: L - 1 })}
-                disabled={!(meanAtt.data as Json)?.fraud}>Frauds minus legitimate, 1,500 each</button>
+                disabled={!(meanAtt.data as Json)?.fraud || (mainRun != null && ex.run_id !== mainRun)}>Frauds minus legitimate, 1,500 each</button>
             </div>
             {mode.kind === 'layer' && (
               <div className="row tight" style={{ marginBottom: '0.8rem' }}>

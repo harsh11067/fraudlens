@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { api, fmt, prefersReducedMotion, type Json } from '../lib/api'
+import { api, fmt, prefersReducedMotion, type Json, subjectBody, type Subject } from '../lib/api'
 import { glsl, useAsync } from '../lib/ui'
 
 const NX = 120, NZ = 72                 // display resolution (bilinear upsample of the 40 × 24 model grid)
@@ -189,7 +189,7 @@ function TerrainGL({ surface }: { surface: Surface | null }) {
 
 const EDIT_FIELDS: [string, string][] = [['ProductCD', 'Product'], ['P_emaildomain', 'Purchaser email'], ['DeviceType', 'Device'], ['card6', 'Card type']]
 
-export default function Terrain({ subject }: { subject: { split: string; tid: number; session?: string } | null }) {
+export default function Terrain({ subject }: { subject: Subject | null }) {
   const opts = useAsync(() => api.options(), [])
   const [edits, setEdits] = useState<Json>({})
   const [surface, setSurface] = useState<Surface | null>(null)
@@ -197,11 +197,11 @@ export default function Terrain({ subject }: { subject: { split: string; tid: nu
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
-  useEffect(() => { setEdits({}); setCf(null) }, [subject?.tid])
+  useEffect(() => { setEdits({}); setCf(null) }, [subject])
   useEffect(() => {
     if (!subject) return
     setBusy(true); setErr(null)
-    api.surface({ split: subject.split, TransactionID: subject.tid, edits }).then((s) => setSurface(s as Surface), (e) => setErr(e.message))
+    api.surface({ ...subjectBody(subject), edits }).then((s) => setSurface(s as Surface), (e) => setErr(e.message))
       .finally(() => setBusy(false))
   }, [subject, edits])
 
@@ -216,14 +216,14 @@ export default function Terrain({ subject }: { subject: { split: string; tid: nu
   async function findFlip() {
     if (!subject) return
     setBusy(true)
-    try { setCf(await api.counterfactual({ split: subject.split, TransactionID: subject.tid })) } catch (e: any) { setErr(e.message) }
+    try { setCf(await api.counterfactual(subjectBody(subject))) } catch (e: any) { setErr(e.message) }
     setBusy(false)
   }
 
   return (
     <section className="exhibit" id="terrain" aria-labelledby="terrain-title">
       <div className="exhibit-head">
-        <h2 id="terrain-title">The risk terrain around one real transaction</h2>
+        <h2 id="terrain-title">{subject?.fields ? 'The risk terrain around the transaction you wrote' : 'The risk terrain around one real transaction'}</h2>
         <p>Keep everything about the transaction fixed except its amount and its hour, and ask the model for a score
           at every combination. The carmine contour is the pre-registered decision threshold. Drag to turn the plate.</p>
       </div>
@@ -238,9 +238,10 @@ export default function Terrain({ subject }: { subject: { split: string; tid: nu
         <aside className="block" style={{ display: 'grid', gap: '1.3rem', alignContent: 'start' }}>
           {o && (
             <div>
-              <div className="faint" style={{ fontSize: 'var(--t-xs)' }}>Real transaction (blue pin)</div>
+              <div className="faint" style={{ fontSize: 'var(--t-xs)' }}>{subject?.fields ? 'Your transaction (blue pin)' : 'Real transaction (blue pin)'}</div>
               <div className="num" style={{ fontSize: 'var(--t-l)' }}>
-                <span className="mono" style={{ color: 'var(--fraud)' }}>№ {o.TransactionID}</span> · {fmt.money(o.TransactionAmt)} at {String(o.hour).padStart(2, '0')}:00
+                {subject?.fields ? <span className="mono" style={{ color: 'var(--uv)' }}>Written by you</span>
+                  : <span className="mono" style={{ color: 'var(--fraud)' }}>№ {o.TransactionID}</span>} · {fmt.money(o.TransactionAmt)} at {String(o.hour).padStart(2, '0')}:00
               </div>
               <div className="muted num" style={{ fontSize: 'var(--t-s)' }}>
                 Score at the pin {fmt.pct(atOrigin, 1)} · {fmt.pct(share, 0)} of this plane lies above the threshold ({fmt.pct(surface!.threshold, 1)})

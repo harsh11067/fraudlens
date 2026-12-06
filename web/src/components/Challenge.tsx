@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, fmt, type Json } from '../lib/api'
+import { api, fmt, type Json, type Subject } from '../lib/api'
 import { Seal, GuillocheBand } from './Seal'
 import VaultField, { type PointState } from './VaultField'
 import { CIForest } from './charts'
 
-type Props = { meta: Json | null; onInspect: (ref: { split: string; tid: number; session?: string }) => void }
+type Props = { meta: Json | null; onInspect: (ref: Subject) => void }
 
 const FIELD_LABELS: [string, string, (v: any) => string][] = [
   ['ProductCD', 'Product code', (v) => v ?? '—'],
@@ -53,7 +53,7 @@ export default function Challenge({ meta, onInspect }: Props) {
     if (!session || !seedOk) return
     setBusy(true); setErr(null)
     try {
-      const d = await api.draw({ session_id: session, seed: seedNum!, mode, index: draws })
+      const d = await api.draw({ seed: seedNum!, mode, index: draws })
       setDraws((n) => n + 1)
       setTx(d); setGuess(null); setCommit(null); setReveal(null)
       setStates((m) => {
@@ -70,7 +70,7 @@ export default function Challenge({ meta, onInspect }: Props) {
     if (!session || !tx) return
     setBusy(true); setErr(null)
     try {
-      const c = await api.commit({ session_id: session, TransactionID: tx.TransactionID, seed: seedNum,
+      const c = await api.commit({ TransactionID: tx.TransactionID, seed: seedNum,
         human_guess: guess, human_confidence: guess ? conf : null })
       setCommit(c)
     } catch (e: any) { setErr(e.message) } finally { setBusy(false) }
@@ -80,7 +80,7 @@ export default function Challenge({ meta, onInspect }: Props) {
     if (!session || !commit) return
     setBusy(true); setErr(null)
     try {
-      const r = await api.reveal({ session_id: session, commit_hash: commit.commit_hash })
+      const r = await api.reveal({ commit_hash: commit.commit_hash })
       setSweeping(true)
       setTimeout(() => {
         setReveal(r); setSweeping(false)
@@ -217,7 +217,7 @@ export default function Challenge({ meta, onInspect }: Props) {
                     ) : (
                       <>
                         <button onClick={draw} disabled={busy}>Draw the next one</button>
-                        <button className="ghost" onClick={() => onInspect({ split: 'test', tid: reveal.TransactionID, session: session! })}>
+                        <button className="ghost" onClick={() => onInspect({ split: 'test', tid: reveal.TransactionID })}>
                           Look inside this decision
                         </button>
                       </>
@@ -269,9 +269,10 @@ export default function Challenge({ meta, onInspect }: Props) {
             )}
             {session && (
               <p className="sidenote">
-                Every commitment is written to an append-only log. <a href={`/api/challenge/log/${session}`}>Download the log with its salt</a>{' '}
-                and recompute <span className="mono">sha256(record ‖ salt)</span> for each line. If any prediction had been edited
-                after its reveal, its hash would no longer match.
+                Every commitment goes into a log that your browser holds and the server signs, so neither side can
+                edit it unnoticed. <button className="linkish" onClick={() => api.downloadLog().catch((e) => setErr(e.message))}>Download
+                the log with its salt</button>{' '}and recompute <span className="mono">sha256(record ‖ salt)</span> for each line. If any
+                prediction had been edited after its reveal, its hash would no longer match.
               </p>
             )}
           </aside>
@@ -295,13 +296,13 @@ function BatchChallenge({ session, seed, meta }: { session: string | null; seed:
   async function commitBatch() {
     if (!session) return
     setBusy(true); setErr(null); setRes(null)
-    try { setBatch(await api.batch({ session_id: session, seed: s, n, sampling })) } catch (e: any) { setErr(e.message) }
+    try { setBatch(await api.batch({ seed: s, n, sampling })) } catch (e: any) { setErr(e.message) }
     setBusy(false)
   }
   async function revealBatch() {
     if (!session || !batch) return
     setBusy(true); setErr(null)
-    try { setRes(await api.batchReveal({ session_id: session, root: batch.root })) } catch (e: any) { setErr(e.message) }
+    try { setRes(await api.batchReveal({ root: batch.root })) } catch (e: any) { setErr(e.message) }
     setBusy(false)
   }
   const expectedFraud = Math.round(n * (meta?.manifest?.test?.prevalence ?? 0.035))

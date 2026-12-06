@@ -372,3 +372,68 @@ a.btn { text-decoration: none; }
 .vault-axes .br { right: 0; bottom: -1.5rem; }
 @media (max-width: 820px) { .vault-axes { display: none; } }
 .story-steps .step .sidenote { font-size: var(--t-s); line-height: 1.5; }
+
+button.linkish {
+  display: inline; padding: 0; border: 0; background: none; color: var(--legit); font: inherit; font-weight: inherit;
+  text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1px; cursor: pointer;
+}
+button.linkish:hover:not(:disabled) { background: none; text-decoration-thickness: 2px; }
+
+/* ---------------------------------------------------------------- write a transaction (Input lab) */
+.slip { padding-bottom: 1rem; }
+.amount-entry { display: flex; align-items: baseline; gap: 0.2rem; font-family: var(--display); font-size: var(--t-3xl);
+  font-variation-settings: 'opsz' 72; line-height: 1; }
+.amount-entry input {
+  font: inherit; width: 6.5ch; padding: 0 0.1rem; border: 0; border-bottom: 1px dashed var(--ink-3); border-radius: 0;
+  background: transparent; font-variant-numeric: lining-nums tabular-nums;
+}
+.amount-entry input:focus { outline: none; border-bottom: 1px solid var(--uv); }
+.hour-pick { min-width: 13rem; }
+.hours { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; }
+.hours button {
+  padding: 0; height: 1.5rem; min-width: 0; border-radius: 1px; border: 1px solid var(--rule);
+  background: color-mix(in oklab, var(--paper) 70%, white);
+}
+.hours button.mark { border-color: var(--ink-3); }
+.hours button:hover:not(:disabled) { background: var(--paper-3); }
+.hours button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); }
+.hour-axis { display: flex; justify-content: space-between; font-size: 0.6875rem; font-family: var(--mono); margin-top: 0.15rem; }
+.slip-grid { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 1.4rem; }
+.slip-grid .field > span:first-child { color: var(--ink-3); font-size: var(--t-xs); }
+.slip-grid select, .slip-grid input[type='number'] { width: 100%; }
+.slip-grid .history { grid-column: 1 / -1; border: 0; border-top: 1px dashed var(--rule); margin: 0.2rem 0 0; padding: 0.8rem 0 0;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.slip-grid .history legend { font-size: var(--t-s); font-weight: 600; font-variation-settings: 'wdth' 90; padding: 0 0.4rem 0 0; }
+.slip-foot { position: relative; font-size: var(--t-xs); margin: 1.1rem 0 0; max-width: none; }
+
+.lab-read { display: flex; align-items: center; gap: 1.1rem; margin-bottom: 0.3rem; }
+.lab-p { font-family: var(--display); font-size: var(--t-4xl); font-variation-settings: 'opsz' 96; line-height: 0.95; letter-spacing: -0.02em; }
+.lab-decision { font-weight: 600; font-variation-settings: 'wdth' 92; }
+.lab-decision.flag { color: var(--fraud); }
+.lab-decision.pass { color: var(--legit); }
+.risk-scale { width: 100%; height: auto; display: block; overflow: visible; }
+.risk-scale text { font-family: var(--text); font-size: 11px; fill: var(--ink-2); }
+.risk-scale .zone { font-size: 10.5px; fill: var(--ink-3); }
+.risk-scale .flag { fill: var(--fraud); font-weight: 600; }
+.risk-scale .trace-n, .traces .trace-n { font-family: var(--mono); font-size: 10px; fill: var(--ink-3); color: var(--ink-3); }
+.risk-scale .needle { transition: transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.traces { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.15rem; font-size: var(--t-s); }
+.traces li { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) auto; gap: 0.6rem; align-items: baseline;
+  padding: 0.28rem 0; border-bottom: 1px dotted var(--rule); }
+.traces li:first-child .trace-what { color: var(--ink); }
+.traces .trace-what { color: var(--ink-2); }
+.traces .trace-d.up { color: var(--fraud); }
+.traces .trace-d.down { color: var(--legit); }
+
+@media (max-width: 820px) {
+  .slip-grid { grid-template-columns: minmax(0, 1fr); }
+  .slip-grid .history { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .doc-head { flex-direction: column; }
+  .hour-pick { width: 100%; }
+  .lab-p { font-size: var(--t-3xl); }
+}
+@media (prefers-reduced-motion: reduce) { .risk-scale .needle { transition: none; } }
+.slip-grid .field { align-content: start; }
+.slip-grid .chips { align-items: flex-start; }
+.amount-entry input { -moz-appearance: textfield; appearance: textfield; }
+.amount-entry input::-webkit-inner-spin-button, .amount-entry input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
