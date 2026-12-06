@@ -5,9 +5,21 @@ import pytest
 
 from fraudlens import ARTIFACTS, DATA
 
-HAVE_MODEL = (ARTIFACTS / "selected.json").exists()
+
+
+def _have_model() -> bool:
+    """selected.json is committed, but weights, data and the sealed split are not: a fresh clone has none of them."""
+    sel = ARTIFACTS / "selected.json"
+    if not sel.exists():
+        return False
+    run = ARTIFACTS / "models" / json.loads(sel.read_text())["run_id"]
+    return all(p.exists() for p in (run / "model.pt", run / "calibrator.pkl", DATA / "processed" / "val.parquet",
+                                    ARTIFACTS / "sealed" / "answer_key.parquet"))
+
+
+HAVE_MODEL = _have_model()
 HAVE_DATA = (DATA / "processed" / "val.parquet").exists()
-needs_model = pytest.mark.skipif(not HAVE_MODEL, reason="no selected model yet (run `make train evaluate`)")
+needs_model = pytest.mark.skipif(not HAVE_MODEL, reason="no trained model, data or sealed split here (run `make all`)")
 needs_data = pytest.mark.skipif(not HAVE_DATA, reason="no processed data yet (run `make data`)")
 
 
