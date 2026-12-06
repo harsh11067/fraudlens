@@ -1,0 +1,8 @@
+{
+  "variant": "V3",
+  "run_id": "V3_s0",
+  "rule": "highest mean val PR-AUC over 5 seeds; run = seed with highest val PR-AUC",
+  "ablation_partner": "V0_v3",
+  "ablation_run": "V0_v3_s0",
+  "feature_set": "v3"
+}

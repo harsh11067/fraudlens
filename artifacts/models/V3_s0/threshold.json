@@ -1,0 +1,50 @@
+{
+  "calibrator": {
+    "kind": "isotonic",
+    "T": 1.0,
+    "a": 1.0,
+    "b": 0.0
+  },
+  "calibrator_cv_brier": {
+    "temperature": 0.010312397775020674,
+    "platt": 0.010115242123715375,
+    "isotonic": 0.01001881955501576
+  },
+  "t_f1": 0.5,
+  "val_f1_at_t_f1": 0.9104616530156366,
+  "t_b1": 0.9306930693069307,
+  "t_b2": 0.9306930693069307,
+  "t_b5": 0.9020771513353115,
+  "risk_bands": {
+    "critical": "score >= t_b1",
+    "high": "t_b2 <= score < t_b1",
+    "elevated": "t_b5 <= score < t_b2",
+    "low": "score < t_b5"
+  },
+  "val_brier": 0.00991454624065277,
+  "val_ece": 1.1470126062793884e-08,
+  "conformal": {
+    "0.05": {
+      "alpha": 0.05,
+      "q_fraud_logit": -3.775179862976074,
+      "q_legit_logit": -3.6302173137664795,
+      "n_cal_fraud": 5311,
+      "n_cal_legit": 81872
+    },
+    "0.10": {
+      "alpha": 0.1,
+      "q_fraud_logit": 1.6847920417785645,
+      "q_legit_logit": -3.8165347576141357,
+      "n_cal_fraud": 5311,
+      "n_cal_legit": 81872
+    },
+    "0.20": {
+      "alpha": 0.2,
+      "q_fraud_logit": 2.6224048137664795,
+      "q_legit_logit": -4.002758502960205,
+      "n_cal_fraud": 5311,
+      "n_cal_legit": 81872
+    }
+  },
+  "conformal_default_alpha": "0.10"
+}
