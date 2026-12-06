@@ -393,6 +393,23 @@ only the root. Later, any single prediction can be proven to be in the batch wit
 **inclusion proof**. `verify_proof` recomputes the path to the root. This is the structure used by Git,
 Bitcoin and Certificate Transparency logs.
 
+**Stateless sessions, so it runs on serverless hosts.** A serverless function keeps no memory between
+requests, and two requests from one visitor can land on different machines. The session log therefore travels
+with the browser: it is `base64url(zlib(canonical_json(entries)))`, followed by an HMAC-SHA256 tag under a server
+secret (`FRAUDLENS_SECRET`). Every request sends the token back. The server rejects a token whose tag does not
+match (403), so the browser holds the log but cannot edit it. A transaction already revealed in a session
+cannot be committed again (409). Per-commit salts are derived as `HMAC(secret, "salt|" + id)`, so they need no
+storage either.
+
+Batches raise one more problem. The token stores only the root, and opening the answer key needs the 2,000
+probabilities behind it. Re-scoring them is unsafe: a model run on a CPU with different vector instructions
+(or on a GPU) can differ in the last bits. Each leaf hashes the probability to 10 decimals, so the root would
+change. Instead, the browser keeps the probabilities it was sent at commit time and returns them at reveal.
+The server recomputes the batch's ids from `(seed, n, sampling)`, rebuilds the tree from the returned
+probabilities, and opens the key only if the result equals the root it signed earlier (otherwise 409).
+Changing even one probability by 10⁻⁶ fails, which the tests check. The proof is the same as before: the server
+committed to every prediction before any label was read.
+
 ---
 
 ## 16. Interpretability
@@ -455,6 +472,16 @@ animation honours `prefers-reduced-motion`. Smooth scrolling comes from **Lenis*
 Merkle root, inclusion proofs, signed log download, blind-mode files), explain, what-if, surface and
 counterfactual endpoints, CSV scoring with labels withheld, and **live retraining streamed over Server-Sent Events**.
 It also serves the built front-end, so the demo runs fully offline.
+
+**Hosted copy** (`scripts/build_deploy.py` → `deploy/`, a Vercel project). The bundle has one FastAPI function and
+the static front end on the CDN. It uses a pinned CPU-only PyTorch wheel, so the GPU build and its CUDA libraries
+are never installed. The installed dependencies come to about 1.2 GB, which needs Vercel's large-function
+support. The function uses about 0.9 GB of RAM once warm, and about 1.5 GB at peak. Live retraining is switched off
+(`FRAUDLENS_LIVE_TRAINING=0`), and the Retrain section charts the recorded runs instead. The script refuses to
+build if the active pipeline is anything but FraudLens-Synth, because the challenge shows rows one by one. Real
+IEEE-CIS results can appear only as an archived, aggregate-only result set (`reports/<name>/`) and as the model
+behind the Input lab. On CPU, scores differ from the GPU-scored offline run by at most 10⁻⁴.
+`tests/test_app_matches_offline.py` bounds that gap and requires the same decisions away from the threshold.
 
 ---
 

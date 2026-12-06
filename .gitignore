@@ -18,3 +18,6 @@ web/dist/
 artifacts/models/_preview/
 reports/web/
 reports/experiments.stdout
+
+# Vercel bundle, built by scripts/build_deploy.py
+/deploy/

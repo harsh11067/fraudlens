@@ -3,6 +3,14 @@ import { api, fmt, type Json } from '../lib/api'
 import { useAsync } from '../lib/ui'
 import { LineChart } from './charts'
 
+/** Validation PR-AUC curves sit in a narrow band, so a 0-based axis flattens them; fit it, padded. */
+function fitY(series: { points: { y: number }[] }[]): [number, number] | undefined {
+  const ys = series.flatMap((s) => s.points.map((p) => p.y))
+  if (!ys.length) return undefined
+  const lo = Math.min(...ys), hi = Math.max(...ys), pad = Math.max(0.005, (hi - lo) * 0.15)
+  return [Math.max(0, lo - pad), Math.min(1, hi + pad)]
+}
+
 export default function Retrain({ meta }: { meta: Json | null }) {
   return meta && meta.live_training === false ? <RecordedTraining /> : <LiveRetrain />
 }
@@ -69,7 +77,7 @@ function LiveRetrain() {
         </div>
         <div className="block">
           {series.length ? (
-            <LineChart series={series} xLabel="Epoch" yLabel="Validation PR-AUC" height={300} yFmt={(v) => fmt.p(v, 3)} />
+            <LineChart series={series} xLabel="Epoch" yLabel="Validation PR-AUC" height={300} yDomain={fitY(series)} yFmt={(v) => fmt.p(v, 3)} />
           ) : <div className="empty">Validation PR-AUC appears here after every epoch.</div>}
         </div>
       </div>
@@ -83,7 +91,7 @@ function RecordedTraining() {
   const d = (tr.data ?? {}) as Json
   const tones: Record<string, string> = { selected: 'var(--ink)', 'transformer removed': 'var(--partner)' }
   const series = ['selected', 'transformer removed'].filter((k) => d[k]?.length).map((k) => ({
-    name: k === 'selected' ? 'selected model' : 'same model, attention removed', color: tones[k], hollow: k !== 'selected',
+    name: k === 'selected' ? 'with attention' : 'without attention', color: tones[k], hollow: k !== 'selected',
     points: (d[k] as Json[]).map((e) => ({ x: e.epoch, y: e.val_pr_auc })),
   }))
   const secs = (d.selected as Json[] | undefined)?.reduce((s, e) => s + (e.seconds ?? 0), 0)
@@ -102,7 +110,7 @@ function RecordedTraining() {
             stopping keeps the best epoch, so the curves can dip at the end without changing the shipped weights.</p>
         </div>
         <div className="block">
-          {series.length ? <LineChart series={series} xLabel="Epoch" yLabel="Validation PR-AUC" height={300} yFmt={(v) => fmt.p(v, 3)} />
+          {series.length ? <LineChart series={series} xLabel="Epoch" yLabel="Validation PR-AUC" height={300} yDomain={fitY(series)} yFmt={(v) => fmt.p(v, 3)} />
             : <div className="empty">{tr.error ?? 'Loading the run logs…'}</div>}
         </div>
       </div>

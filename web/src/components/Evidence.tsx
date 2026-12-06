@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { api, fmt, type Json } from '../lib/api'
 import { useAsync } from '../lib/ui'
 import { CIForest, DeltaBars, LineChart, Reliability } from './charts'
@@ -11,13 +11,23 @@ const VARIANT_NAMES: Record<string, string> = {
   V4: 'V4: + self-supervised pretraining', 'B0 constant': 'B0: always the base rate', 'B1 random': 'B1: random scores',
 }
 
+const SOURCE_NAMES: Record<string, [string, string]> = {
+  ieee: ['IEEE-CIS', 'real card-not-present transactions'], synth: ['FraudLens-Synth', 'simulated, same schema'],
+}
+
 export default function Evidence({ meta }: { meta: Json | null }) {
-  const res = useAsync(() => api.results(), [])
-  const galaxy = useAsync(() => api.web('galaxy.json'), [])
-  const training = useAsync(() => api.web('training.json'), [])
-  const importance = useAsync(() => api.web('importance.json'), [])
-  const runs = useAsync(() => api.runs(), [])
+  const srcs: Json[] = meta?.sources ?? []
+  const [picked, setPicked] = useState<string | null>(null)
+  const k: string = picked ?? srcs.find((x) => x.source === 'ieee')?.key ?? srcs[0]?.key ?? ''
+  const cur = srcs.find((x) => x.key === k)
+  const rowLevel = cur ? cur.row_level : true
+  const res = useAsync(() => api.results(k), [k])
+  const galaxy = useAsync(() => (rowLevel ? api.web('galaxy.json') : Promise.reject(new Error('rows withheld'))), [rowLevel])
+  const training = useAsync(() => api.web('training.json', k), [k])
+  const importance = useAsync(() => api.web('importance.json', k), [k])
+  const runs = useAsync(() => api.runs(k), [k])
   const r = res.data as Json | undefined
+  const rowSource = srcs.find((x) => x.row_level)
 
   return (
     <section className="exhibit" id="evidence" aria-labelledby="evidence-title">
@@ -27,12 +37,34 @@ export default function Evidence({ meta }: { meta: Json | null }) {
           leakage or luck? Every figure below is read from the evaluation output; none of the numbers are typed in by hand.</p>
       </div>
 
-      <RankingStory />
+      {srcs.length > 1 && (
+        <div className="source-switch" role="group" aria-label="Which data the evidence comes from">
+          {srcs.map((x) => {
+            const [name, what] = SOURCE_NAMES[x.source] ?? [x.source, '']
+            return (
+              <button key={x.key} aria-pressed={x.key === k} onClick={() => setPicked(x.key)}>
+                <span className="src-name">{name}</span>
+                <span className="src-what">{what}{x.test_rows ? `, ${fmt.int(x.test_rows)} sealed test rows` : ''}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {rowLevel ? <RankingStory /> : (
+        <p className="sidenote spaced" style={{ maxWidth: '62ch' }}>
+          <strong>Two views are missing here on purpose.</strong> The ranking story and the embedding galaxy plot
+          individual transactions, and the IEEE-CIS terms do not allow its rows to be republished. They are shown for
+          the simulator{rowSource ? <> (<button className="linkish" onClick={() => setPicked(rowSource.key)}>switch to it</button>)</> : null}.
+          Everything else below is an aggregate of the sealed test.
+        </p>
+      )}
 
       {res.error && <p className="empty spaced">No sealed-test results yet. Run <span className="mono">make evaluate</span>, then reload. ({res.error})</p>}
-      {r && <Results r={r} meta={meta} />}
+      {res.loading && !r && <p className="faint spaced">Loading results…</p>}
+      {r && <Results key={k} r={r} meta={meta} />}
 
-      {galaxy.data && (
+      {rowLevel && galaxy.data && (
         <div className="spaced">
           <h3 className="sub">Same email domain, different meaning</h3>
           <p className="sub-note">This is the paper's central idea, shown directly: contextual embeddings. Pick a domain to light up its rows. Drag either cloud to rotate it.</p>
@@ -61,7 +93,7 @@ export default function Evidence({ meta }: { meta: Json | null }) {
               <thead><tr><th>run</th><th>variant</th><th className="r">seed</th><th className="r">d</th><th className="r">layers</th><th className="r">heads</th><th className="r">lr</th><th className="r">pos_weight</th><th className="r">labels</th><th className="r">val PR-AUC</th><th className="r">best epoch</th><th className="r">params</th><th className="r">seconds</th></tr></thead>
               <tbody>
                 {(runs.data as Json[]).map((x) => (
-                  <tr key={x.run_id} className={x.run_id === meta?.run_id ? 'hl' : ''}>
+                  <tr key={x.run_id} className={x.run_id === r?.selected?.run_id ? 'hl' : ''}>
                     <td className="mono">{x.run_id}</td><td>{x.variant}</td><td className="r">{x.seed}</td><td className="r">{x.d}</td><td className="r">{x.layers}</td>
                     <td className="r">{x.heads}</td><td className="r">{x.lr}</td><td className="r">{x.pos_weight}</td><td className="r">{fmt.pct(x.label_fraction, 0)}</td>
                     <td className="r">{fmt.p(x.val_pr_auc, 4)}</td><td className="r">{x.best_epoch}</td><td className="r">{fmt.int(x.params)}</td><td className="r">{fmt.int(x.train_seconds)}</td>
@@ -101,7 +133,7 @@ function Results({ r, meta }: { r: Json; meta: Json | null }) {
     : ''
   const cf = m.conformal['0.10']
   const conformalNote = cf && cf.coverage_fraud < cf.target - 0.02
-    ? `At α = 0.10 fraud coverage fell short on the sealed test: ${fmt.pct(cf.coverage_fraud, 1)} against the ${fmt.pct(cf.target, 0)} target. The cut-offs were set on the validation period, which contained a card-testing wave, so its frauds look unlike the test period's and the exchangeability assumption fails. Reported, not tuned away.`
+    ? `At α = 0.10 fraud coverage fell short on the sealed test: ${fmt.pct(cf.coverage_fraud, 1)} against the ${fmt.pct(cf.target, 0)} target. The cut-offs were set on the validation period${r.source === 'synth' ? ', which contained a card-testing wave, so its frauds look unlike the test period\'s' : ', and the test period\'s frauds score differently from the validation period\'s'}, so the exchangeability assumption fails. Reported, not tuned away.`
     : cf ? `At α = 0.10 coverage held on the sealed test: ${fmt.pct(cf.coverage_fraud, 1)} of frauds and ${fmt.pct(cf.coverage_legit, 1)} of legitimate rows.` : ''
   const le = r.label_efficiency as Json[]
   const leSeries = useMemo(() => {
@@ -227,11 +259,11 @@ function Results({ r, meta }: { r: Json; meta: Json | null }) {
         </div>
         <aside className="block">
           <h3 className="sub">Pre-registration</h3>
-          {meta?.preregistration ? (
+          {(r.preregistration ?? meta?.preregistration) ? (
             <>
               <p className="sub-note">Before the sealed test was scored, these hashes were committed to git. If the model or the test file had
                 changed afterwards, the hashes would not match.</p>
-              <PreregHashes text={meta.preregistration} />
+              <PreregHashes text={r.preregistration ?? meta!.preregistration} />
             </>
           ) : <p className="empty">Not yet pre-registered.</p>}
         </aside>

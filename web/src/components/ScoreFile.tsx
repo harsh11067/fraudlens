@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { api, fmt, type Json } from '../lib/api'
 
+const MAX_BYTES = 4 * 2 ** 20   // hosted functions accept request bodies up to 4.5 MB
+
 export default function ScoreFile() {
   const [res, setRes] = useState<Json | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -9,6 +11,10 @@ export default function ScoreFile() {
 
   async function handle(file: File | undefined) {
     if (!file) return
+    if (file.size > MAX_BYTES) {
+      setRes(null); setErr(`That file is ${(file.size / 2 ** 20).toFixed(1)} MB. The limit is 4 MB, about 2,000 IEEE-CIS rows: split it and score the parts.`)
+      return
+    }
     setBusy(true); setErr(null); setRes(null)
     try { setRes(await api.score(file)) } catch (e: any) { setErr(e.message) }
     setBusy(false)
@@ -39,7 +45,7 @@ export default function ScoreFile() {
             <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => handle(e.target.files?.[0])} />
             <span>{busy ? 'Scoring…' : <><b>Drop a CSV here</b><br /><span className="muted">or click to choose a file</span></>}</span>
           </label>
-          <p className="sidenote" style={{ marginTop: '1rem' }}>Files are processed in memory and not stored. An ordinary bank statement will be
+          <p className="sidenote" style={{ marginTop: '1rem' }}>Files up to 4 MB are processed in memory and not stored. An ordinary bank statement will be
             rejected: the model needs the IEEE-CIS fields, and it never guesses a mapping between columns.</p>
           {err && <p className="error" role="alert">{err}</p>}
         </div>

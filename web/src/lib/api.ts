@@ -34,8 +34,8 @@ export const subjectBody = (s: Subject): Json => (s.fields ? { fields: s.fields 
 
 export const api = {
   meta: () => call('/api/meta'),
-  results: () => call('/api/results'),
-  web: <T = Json>(name: string) => call<T>(`/api/web/${name}`),
+  results: (source = '') => call(`/api/results${source ? `?source=${source}` : ''}`),
+  web: <T = Json>(name: string, source = '') => call<T>(`/api/web/${name}${source ? `?source=${source}` : ''}`),
   bin: async (name: string) => {
     const r = await fetch(`/api/web/${name}`)
     if (!r.ok) throw new Error(`${name} not exported yet`)
@@ -53,7 +53,7 @@ export const api = {
   reveal: (b: { commit_hash: string }) => withToken('/api/challenge/reveal', b),
   batch: (b: Json) => withToken('/api/challenge/batch', b),
   batchReveal: (b: Json) => withToken('/api/challenge/batch/reveal', b),
-  proof: (root: string, tid: number) => withToken('/api/challenge/proof', { root, TransactionID: tid }),
+  proof: (root: string, tid: number, probs: number[]) => withToken('/api/challenge/proof', { root, TransactionID: tid, probs }),
   downloadLog: async () => {
     const res = await fetch('/api/challenge/log', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: sessionToken }) })
@@ -67,7 +67,7 @@ export const api = {
   surface: (b: Json) => post('/api/surface', b),
   whatif: (b: Json) => post('/api/whatif', b),
   counterfactual: (b: Json) => post('/api/counterfactual', b),
-  runs: () => call<Json[]>('/api/runs'),
+  runs: (source = '') => call<Json[]>(`/api/runs${source ? `?source=${source}` : ''}`),
   score: (file: File) => {
     const fd = new FormData()
     fd.append('file', file)

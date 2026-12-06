@@ -34,7 +34,7 @@ from ..train import TrainConfig, train_run
 
 app = FastAPI(title="FraudLens", version="0.4.0")
 WEB = REPORTS / "web"
-DIST = ROOT / "web" / "dist"
+DIST = next((d for d in (ROOT / "web" / "dist", ROOT / "public") if (d / "index.html").exists()), ROOT / "web" / "dist")
 READABLE = ["TransactionAmt", "ProductCD", "card4", "card6", "P_emaildomain", "R_emaildomain", "DeviceType",
             "DeviceInfo", "id_30", "id_31", "hour", "addr1", "dist1", "card1", "C1", "C13", "D1", "M4", "M6"]
 
@@ -73,10 +73,35 @@ def val_pool() -> pd.DataFrame:
     return pd.read_parquet(DATA / "processed" / "val.parquet").set_index("TransactionID", drop=False)
 
 
-@lru_cache(maxsize=1)
-def results() -> dict:
-    p = REPORTS / "results.json"
+def _source_dir(source: str | None) -> Path:
+    """'' = the active pipeline's reports/; a name = an archived result set in reports/<name>/ (aggregates only)."""
+    if not source:
+        return REPORTS
+    d = REPORTS / source
+    if not source.isidentifier() or not (d / "results.json").exists():
+        raise HTTPException(404, f"no result set called {source!r}")
+    return d
+
+
+@lru_cache(maxsize=4)
+def _results_in(d: Path) -> dict:
+    p = d / "results.json"
     return json.loads(p.read_text()) if p.exists() else {}
+
+
+def results() -> dict:
+    return _results_in(REPORTS)
+
+
+def sources() -> list[dict]:
+    """Result sets this server can show: the active one, then archived ones (reports/<name>/results.json)."""
+    out = []
+    for key, d in [("", REPORTS)] + [(p.name, p) for p in sorted(REPORTS.iterdir()) if p.is_dir() and (p / "results.json").exists()]:
+        r = _results_in(d)
+        if r:
+            out.append({"key": key, "source": r.get("source"), "test_rows": r.get("data", {}).get("test", {}).get("rows"),
+                        "row_level": key == "" and (WEB / "val_points.bin").exists()})
+    return out
 
 
 def session(token: str | None) -> Session:
@@ -114,7 +139,7 @@ def meta():
     man = json.loads((ARTIFACTS / "splits" / "manifest.json").read_text())
     return {"run_id": L.run_id, "variant": L.cfg.variant, "config": json.loads((L.run_dir / "config.json").read_text()),
             "card": card, "source": man["source"], "manifest": man, "threshold": L.th, "tokens": L.pp.token_names,
-            "n_numeric": len(L.pp.num_names), "editable": EDITABLE, "input_model": _input_meta(),
+            "n_numeric": len(L.pp.num_names), "editable": EDITABLE, "input_model": _input_meta(), "sources": sources(),
             "live_training": _live_training(),
             "preregistration": (REPORTS / "preregistration.md").read_text() if (REPORTS / "preregistration.md").exists() else None}
 
@@ -132,18 +157,27 @@ def _live_training() -> bool:
 
 
 @app.get("/api/results")
-def get_results():
-    r = results()
+def get_results(source: str = ""):
+    d = _source_dir(source)
+    r = _results_in(d)
     if not r:
         raise HTTPException(404, "no results yet: run `make evaluate`")
-    exp = json.loads((REPORTS / "experiments.json").read_text())
-    return {**r, "experiments": {k: exp[k] for k in ("search", "winner_hp", "summary") if k in exp}}
+    exp_p, pre_p = d / "experiments.json", d / "preregistration.md"
+    exp = json.loads(exp_p.read_text()) if exp_p.exists() else {}
+    return {**r, "experiments": {k: exp[k] for k in ("search", "winner_hp", "summary") if k in exp},
+            "preregistration": pre_p.read_text() if pre_p.exists() else None, "source_key": source}
+
+
+@app.get("/api/sources")
+def get_sources():
+    return sources()
 
 
 @app.get("/api/web/{name}")
-def web_file(name: str):
-    p = WEB / name
-    if not p.exists() or p.parent != WEB:
+def web_file(name: str, source: str = ""):
+    base = WEB if not source else _source_dir(source) / "web"
+    p = base / name
+    if not p.exists() or p.parent != base:
         raise HTTPException(404, name)
     return FileResponse(p, media_type="application/octet-stream" if name.endswith(".bin") else "application/json",
                         headers={"Cache-Control": "max-age=3600"})
@@ -308,14 +342,21 @@ def _batch(seed: int, n: int, sampling: str) -> dict:
     return {"ids": ids, "probs": probs, "levels": levels, "flagged": int((sc["decision"] == "flag").sum())}
 
 
-def _committed_batch(s: Session, root: str) -> dict:
+def _committed_batch(s: Session, root: str, probs: list[float]) -> dict:
+    """Rebuild a committed batch from the probabilities the client kept, checked against the signed root.
+
+    Nothing is re-scored: a model run on a different CPU can differ in the last bits, which would change every
+    leaf hash. The ids are recomputed from (seed, n, sampling); the probabilities must hash to the committed root."""
     e = next((e for e in s.entries() if e["type"] == "batch_commit" and e["root"] == root), None)
     if e is None:
         raise HTTPException(403, "batch root was not committed in this session")
-    B = _batch(int(e["seed"]), int(e["n_requested"]), e["sampling"])
-    if B["levels"][-1][0] != root:
-        raise HTTPException(409, "recomputing the batch did not reproduce the committed root")
-    return {**B, "sampling": e["sampling"]}
+    ids = rv.sample_ids(int(e["seed"]), int(e["n_requested"]), e["sampling"])
+    if len(probs) != len(ids):
+        raise HTTPException(400, f"expected {len(ids)} probabilities, got {len(probs)}")
+    levels = merkle_levels([leaf(t, p) for t, p in zip(ids, probs)])
+    if levels[-1][0] != root:
+        raise HTTPException(409, "these probabilities do not hash to the committed root")
+    return {"ids": ids, "probs": np.asarray(probs, dtype=float), "levels": levels, "sampling": e["sampling"]}
 
 
 @app.post("/api/challenge/batch")
@@ -331,18 +372,20 @@ def batch_commit(b: Batch):
               "sampling": b.sampling, "ts_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
     hist, _ = np.histogram(B["probs"], bins=20, range=(0, 1))
     return {"root": root, "n": len(B["ids"]), "flagged": B["flagged"], "prob_histogram": hist.tolist(),
-            "depth": len(B["levels"]) - 1, "sampling": b.sampling, "token": s.token()}
+            "depth": len(B["levels"]) - 1, "sampling": b.sampling, "token": s.token(),
+            "probs": B["probs"].tolist()}      # the client keeps these and sends them back to open the key
 
 
 class BatchReveal(BaseModel):
     token: str
     root: str
+    probs: list[float]
 
 
 @app.post("/api/challenge/batch/reveal")
 def batch_reveal(b: BatchReveal):
     s = session(b.token)
-    B = _committed_batch(s, b.root)
+    B = _committed_batch(s, b.root, b.probs)
     try:
         y = rv.reveal_batch(s, b.root, B["ids"]).astype(int)
     except PermissionError as e:
@@ -372,11 +415,12 @@ class ProofReq(BaseModel):
     token: str
     root: str
     TransactionID: int
+    probs: list[float]
 
 
 @app.post("/api/challenge/proof")
 def proof(r: ProofReq):
-    B = _committed_batch(session(r.token), r.root)
+    B = _committed_batch(session(r.token), r.root, r.probs)
     if r.TransactionID not in B["ids"]:
         raise HTTPException(404, "not in batch")
     i = B["ids"].index(r.TransactionID)
@@ -576,8 +620,8 @@ async def retrain(seed: int = 0, rows: int = 100_000, epochs: int = 3, variant: 
 # ---------------------------------------------------------------- runs.csv (raw, for transparency)
 
 @app.get("/api/runs")
-def runs():
-    p = REPORTS / "runs.csv"
+def runs(source: str = ""):
+    p = _source_dir(source) / "runs.csv"
     return JSONResponse(json.loads(pd.read_csv(p).to_json(orient="records")) if p.exists() else [])
 
 

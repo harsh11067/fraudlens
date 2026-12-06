@@ -302,7 +302,7 @@ function BatchChallenge({ session, seed, meta }: { session: string | null; seed:
   async function revealBatch() {
     if (!session || !batch) return
     setBusy(true); setErr(null)
-    try { setRes(await api.batchReveal({ root: batch.root })) } catch (e: any) { setErr(e.message) }
+    try { setRes(await api.batchReveal({ root: batch.root, probs: batch.probs })) } catch (e: any) { setErr(e.message) }
     setBusy(false)
   }
   const expectedFraud = Math.round(n * (meta?.manifest?.test?.prevalence ?? 0.035))

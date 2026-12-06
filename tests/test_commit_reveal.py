@@ -72,11 +72,18 @@ def test_challenge_flow_over_http(client):
 def test_batch_is_stateless_and_proofs_verify(client):
     tok = client.post("/api/challenge/session").json()["token"]
     b = client.post("/api/challenge/batch", json={"token": tok, "seed": 5, "n": 60, "sampling": "random"}).json()
-    assert client.post("/api/challenge/batch/reveal", json={"token": tok, "root": b["root"]}).status_code == 403
+    probs = b["probs"]
+    assert len(probs) == 60
+    # the old token never saw the commit
+    assert client.post("/api/challenge/batch/reveal", json={"token": tok, "root": b["root"], "probs": probs}).status_code == 403
+    # a single changed probability no longer hashes to the committed root
+    bent = probs[:]; bent[3] = min(1.0, bent[3] + 1e-6)
+    assert client.post("/api/challenge/batch/reveal", json={"token": b["token"], "root": b["root"], "probs": bent}).status_code == 409
+    assert client.post("/api/challenge/batch/reveal", json={"token": b["token"], "root": b["root"], "probs": probs[:-1]}).status_code == 400
     from fraudlens.server import app as srv
-    srv._batch.cache_clear()                                      # a fresh instance must reproduce the root
-    r = client.post("/api/challenge/batch/reveal", json={"token": b["token"], "root": b["root"]}).json()
+    srv._batch.cache_clear()                                      # reveal never re-scores, so a cold instance works
+    r = client.post("/api/challenge/batch/reveal", json={"token": b["token"], "root": b["root"], "probs": probs}).json()
     assert r["live"]["n"] == 60
     tid = srv._batch(5, 60, "random")["ids"][17]
-    p = client.post("/api/challenge/proof", json={"token": r["token"], "root": b["root"], "TransactionID": tid}).json()
-    assert p["verified"] is True
+    p = client.post("/api/challenge/proof", json={"token": r["token"], "root": b["root"], "TransactionID": tid, "probs": probs}).json()
+    assert p["verified"] is True and p["prob"] == probs[17]
