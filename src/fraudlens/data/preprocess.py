@@ -90,17 +90,17 @@ class Preprocessor:
             x = x[~np.isnan(x)]
             edges = np.unique(np.quantile(x, np.linspace(0, 1, N_BINS + 1)[1:-1]))
             self.bin_edges[c] = edges
-        num = self._num_raw(train)
+        # One column at a time: holding every numeric column in float64 at once does not fit in RAM
+        # for IEEE-CIS (413k rows x ~300 columns). NaN indicators: columns with >5% NaN, deduplicated
+        # by NaN pattern, in num_cols order.
+        seen = set()
         for c in self.num_cols:
-            x = num[c]
+            x = self._num_col(train, c)
             med = np.nanmedian(x) if np.isfinite(x).any() else 0.0
             xf = np.where(np.isnan(x), med, x)
             self.medians[c], self.means[c] = float(med), float(xf.mean())
             self.stds[c] = float(xf.std() + 1e-6)
-        # NaN indicators for columns with >5% NaN, deduplicated by NaN pattern
-        seen = set()
-        for c in self.num_cols:
-            isn = np.isnan(num[c])
+            isn = np.isnan(x)
             if isn.mean() > 0.05:
                 h = hashlib.md5(np.packbits(isn).tobytes()).hexdigest()
                 if h not in seen:
@@ -108,17 +108,14 @@ class Preprocessor:
         return self
 
     # ------------------------------------------------------------------ transform
-    def _num_raw(self, df: pd.DataFrame) -> dict:
-        out = {}
-        for c in self.num_cols:
-            x = df[c].to_numpy(dtype=float) if c in df else np.full(len(df), np.nan)
-            op = self.num_ops[c]
-            if op == "log":
-                x = np.log1p(np.clip(x, 0, None))
-            elif op == "slog":
-                x = _slog(x)
-            out[c] = x
-        return out
+    def _num_col(self, df: pd.DataFrame, c: str) -> np.ndarray:
+        x = df[c].to_numpy(dtype=float) if c in df else np.full(len(df), np.nan)
+        op = self.num_ops[c]
+        if op == "log":
+            x = np.log1p(np.clip(x, 0, None))
+        elif op == "slog":
+            x = _slog(x)
+        return x
 
     def transform(self, df: pd.DataFrame) -> dict:
         if "isFraud" in df.columns:
@@ -143,14 +140,13 @@ class Preprocessor:
             b = np.searchsorted(self.bin_edges[c], x, side="right") + 2
             cats.append(np.where(np.isnan(x), MISSING, b).astype(np.int64))
         x_cat = np.stack(cats, 1) if cats else np.zeros((n, 0), np.int64)
-        num = self._num_raw(df)
-        cols = []
-        for c in self.num_cols:
-            x = np.where(np.isnan(num[c]), self.medians[c], num[c])
-            cols.append(np.clip((x - self.means[c]) / self.stds[c], -5, 5))
-        for c in self.nan_ind_cols:
-            cols.append(np.isnan(num[c]).astype(float))
-        x_num = np.stack(cols, 1).astype(np.float32) if cols else np.zeros((n, 0), np.float32)
+        # computed in float64 per column, stored once as float32 (identical to stacking then casting)
+        x_num = np.empty((n, len(self.num_cols) + len(self.nan_ind_cols)), np.float32)
+        for j, c in enumerate(self.num_cols):
+            x = self._num_col(df, c)
+            x_num[:, j] = np.clip((np.where(np.isnan(x), self.medians[c], x) - self.means[c]) / self.stds[c], -5, 5)
+        for k, c in enumerate(self.nan_ind_cols):
+            x_num[:, len(self.num_cols) + k] = np.isnan(self._num_col(df, c))
         return {"x_cat": x_cat, "x_num": x_num, "n_unknown": unknown}
 
     # ------------------------------------------------------------------ metadata

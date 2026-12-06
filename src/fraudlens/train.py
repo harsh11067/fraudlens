@@ -70,10 +70,13 @@ def prepare_arrays(feature_set: str, force: bool = False) -> Path:
     pp = Preprocessor(feature_set=feature_set).fit(train.drop(columns="isFraud"))
     pp.save(out / "preprocessor.pkl")
 
-    def dump(name, df, y=None):
-        t = pp.transform(df.drop(columns="isFraud", errors="ignore") if y is not None else df)
-        np.savez(out / f"{name}.npz", x_cat=t["x_cat"].astype(np.int32), x_num=t["x_num"],
-                 n_unknown=t["n_unknown"], tid=df["TransactionID"].to_numpy(),
+    def dump(name, df, y=None, chunk=100_000):
+        # transform() is row-wise, so chunking gives identical arrays with a bounded memory peak
+        X = df.drop(columns="isFraud", errors="ignore")
+        parts = [pp.transform(X.iloc[i:i + chunk]) for i in range(0, len(X), chunk)]
+        np.savez(out / f"{name}.npz", x_cat=np.concatenate([t["x_cat"].astype(np.int32) for t in parts]),
+                 x_num=np.concatenate([t["x_num"] for t in parts]),
+                 n_unknown=np.concatenate([t["n_unknown"] for t in parts]), tid=df["TransactionID"].to_numpy(),
                  **({"y": y.astype(np.float32)} if y is not None else {}))
 
     dump("train", train, train["isFraud"].to_numpy()); del train
