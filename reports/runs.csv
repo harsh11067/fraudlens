@@ -1,0 +1,4 @@
+run_id,variant,seed,d,layers,heads,lr,wd,pos_weight,mlp,label_fraction,pretrained,val_pr_auc,val_roc_auc,best_epoch,epochs_run,train_rows,train_fraud,params,train_seconds
+V2_dev_s0,V2,0,32,3,4,0.001,1e-05,5.0,512x256,1.0,False,0.8739205392353488,0.9700973921312646,4,8,406855,13767,1319527,135.3
+V2_dev_s0,V2,0,32,3,4,0.001,1e-05,5.0,512x256,1.0,False,0.8744725352552619,0.9677863417329904,2,6,406855,13767,1319527,83.8
+V0_dev_s0,V0,0,32,3,4,0.001,1e-05,5.0,512x256,1.0,False,0.8698389803464281,0.9694533610648832,2,6,406855,13767,1281351,6.1

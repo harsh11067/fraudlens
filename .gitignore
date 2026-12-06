@@ -1,0 +1,17 @@
+# data & large artifacts (Kaggle terms: never commit raw or row-level derived data)
+data/
+artifacts/sealed/
+artifacts/models/**/*.pt
+artifacts/models/**/*.npy
+artifacts/models/**/*.parquet
+artifacts/scratch/
+artifacts/challenge/
+*.pkl
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+node_modules/
+web/dist/
+.DS_Store
+*.log
