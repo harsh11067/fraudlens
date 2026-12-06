@@ -13,6 +13,23 @@ opened.
 > with its data source. `make all-ieee` reruns the whole pipeline on the real data (see below).
 
 <!-- RESULTS:START -->
+## Results (FraudLens-Synth, sealed test, one pre-registered run)
+
+| | Sealed test (87,183 rows, 3.78% fraud) |
+|---|---|
+| **PR-AUC** (primary) | **0.831** (95% CI 0.817–0.845; random = 0.038) |
+| ROC-AUC | 0.953 (0.947–0.959) |
+| Precision / recall at the val-chosen threshold | 88.3% / 85.7% |
+| Recall when reviewing the top 1% / 2% / 5% | 25% / 49% / 90% |
+| **Attention vs. the same model without it** | Δ PR-AUC **+0.0119** (+0.0056 to +0.0190); all 20 matched seed pairs across V1–V4 favour attention |
+| Pretraining with 1% of labels | 0.746 → 0.789 PR-AUC (scratch → RTD-pretrained) |
+| Noise robustness (50% of tokens replaced) | 0.636 with attention vs 0.726 without: **the paper's robustness claim does not hold here** |
+| Conformal coverage at α = 0.10 | fraud 82.6%, legit 89.8%: **fraud falls short of 90%** (validation had a card-testing wave) |
+| Shuffled-label model | PR-AUC 0.0379 vs prevalence 0.0378: no leak |
+
+Selected by mean validation PR-AUC: **V3** (velocity features), run `V3_s0`. V4 (pretrained) scored higher on the
+test set (0.840 vs 0.836, 5-seed means), but the selection was frozen on validation before the test
+was opened, so it stands. Full tables: [reports/results.md](reports/results.md) · pre-registration: [reports/preregistration.md](reports/preregistration.md).
 <!-- RESULTS:END -->
 
 ## What is in here

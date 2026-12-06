@@ -34,6 +34,7 @@ explanation and the code side by side.
 19. [Running it on the real IEEE-CIS data](#19-running-it-on-the-real-ieee-cis-data)
 20. [Going further: ideas that would stand out](#20-going-further)
 21. [Glossary and reading list](#21-glossary-and-reading-list)
+22. [What we found, and how to explain each result](#22-what-we-found-and-how-to-explain-each-result)
 
 ---
 
@@ -515,3 +516,60 @@ card1 + addr1 + (day − D1).
 * Jain & Wallace 2019, *Attention is not Explanation*; Abnar & Zuidema 2020, *Quantifying Attention Flow in Transformers*
 * Merkle 1987, *A Digital Signature Based on a Conventional Encryption Function*
 * IEEE-CIS Fraud Detection, Kaggle 2019: the host's data-description discussion explains the label definition
+
+---
+
+## 22. What we found, and how to explain each result
+
+All numbers: FraudLens-Synth, sealed test, the one pre-registered run (`reports/results.md`). Expect to be asked about each.
+
+**1. PR-AUC 0.831 (95% CI 0.817–0.845) against a random baseline of 0.038.** The interval comes from 1,000 row
+bootstraps; the day-block interval (0.814–0.849) is only slightly wider, so day-level correlation does not inflate
+confidence much here.
+
+**2. Attention helps: Δ PR-AUC +0.012 (0.006–0.019), and 20 of 20 matched seed pairs agree.** This is the cleanest
+claim in the project because the comparison changes exactly one thing. It is small in absolute terms. Say so, and
+add that a constant 1.2-point PR-AUC gain at a fixed alert budget means more fraud caught per analyst hour.
+
+**3. Validation and test disagree on the order of V3 and V4.** V3 had the best mean validation PR-AUC (0.8783 vs
+0.8770); V4 is better on test (0.840 vs 0.836). The selection rule was fixed in advance, so V3 stays. This is
+exactly why pre-registration exists: picking V4 now would be choosing on the test set.
+
+**4. Validation scores are higher than test (0.878 vs 0.831).** The validation period contains a card-testing wave
+(6.1% fraud vs 3.8% on test). Card testing is easy to catch (tiny amounts, bursts), and PR-AUC rises with
+prevalence. That is a property of the periods, not overfitting: the gap is similar for every variant (0.037–0.047).
+
+**5. Pretraining helps most when labels are scarce** (1%: 0.746 → 0.789; 100%: 0.836 → 0.841). That matches
+the paper's semi-supervised claim and the ELECTRA intuition (§9).
+
+**6. The robustness claim does not hold for noise.** Replacing 50% of categorical tokens with random real values
+costs the attention model 0.198 PR-AUC and the ablation only 0.096. With blanking (missing values) the gap is smaller
+(0.047 vs 0.025). Explanation: attention spreads information between fields, so a *wrong* token contaminates every
+field that reads it, while a *missing* token is a value the model was trained on (embedding dropout, §8). The ablation
+treats fields independently and so degrades more gently. A good answer in a viva: "the paper tested missing data;
+adversarial or noisy values are a different threat model, and here attention is a liability".
+
+**7. Conformal coverage fell short for fraud** (82.6% vs the 90% target at α = 0.10). The guarantee needs
+exchangeability between calibration (validation) and test. The validation frauds are dominated by an easy
+card-testing wave, so the fraud cut-off `q_fraud` was set too high for the harder test-period fraud. Measuring
+coverage instead of assuming it is what exposed this. Fixes to mention: recalibrate on a rolling recent window, or
+use weighted or adaptive conformal methods built for distribution shift.
+
+**8. "Neither typical" appears instead of "both possible".** At α = 0.10 the two classes are so well separated that
+90% of frauds score above 1.68 (logit) and 90% of legit rows below −3.82. A row in between is typical of
+*neither* class: the conformal set is empty (9.8% of test rows). Treat it like an uncertain row and send it to a human.
+
+**9. New accounts score higher (0.90) than known ones (0.61).** On real IEEE-CIS you would expect the opposite,
+because labels propagate within an account. In the simulator, fraud rings and bust-out identities arrive on fresh
+accounts, so fraud is 17.9% of new-account rows against 1.1% of the rest, and PR-AUC's floor is the slice's fraud
+rate. Slices with different prevalence cannot be compared on PR-AUC alone; ROC-AUC or recall at a fixed threshold
+are fairer for that.
+
+**10. The 1% and 2% alert thresholds coincide (0.9307).** Isotonic calibration is a step function, so many top rows
+share one calibrated value. Ties cost a little ranking resolution: the selected model's raw-logit PR-AUC is 0.834
+against 0.831 after calibration. Calibrate for probabilities and rank on logits if ties matter. This was found after
+pre-registration, so it is reported rather than changed.
+
+**11. The ID-only and time-only sanity models output a constant** (ROC-AUC exactly 0.5). Neither feature, alone and
+standardised, carried enough signal to beat the class prior, so the network learnt the base rate. On real
+IEEE-CIS, expect a small lift for TransactionDT because fraud drifts over time.

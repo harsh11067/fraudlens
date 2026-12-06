@@ -256,7 +256,7 @@ export default function Inside({ focus, onSubject }: { focus: { split: string; t
                 <strong>Conformal set at 90%: {`{${ex.conformal_set}}`}.</strong>{' '}
                 {ex.conformal_set === 'uncertain'
                   ? 'Both labels are plausible at this confidence level, so this row should go to a human reviewer.'
-                  : ex.conformal_set === 'outlier' ? 'Neither label fits the calibration data; treat with suspicion.'
+                  : ex.conformal_set === 'outlier' ? 'Neither label is typical: the score falls between the range that covers 90% of validation frauds and the range that covers 90% of legitimate rows. Send it to a human.'
                     : `Only "${ex.conformal_set}" is plausible at this level.`}
               </p>
             )}

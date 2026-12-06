@@ -86,13 +86,23 @@ function Results({ r, meta }: { r: Json; meta: Json | null }) {
     for (const v of ['V1', 'V2', 'V3', 'V4']) {
       const d = comp[v]?.delta_vs_partner
       if (!d) continue
-      const lo = Math.min(...d.per_seed.map((s: Json) => s.lo)), hi = Math.max(...d.per_seed.map((s: Json) => s.hi))
+      const ds = d.per_seed.map((s: Json) => s.delta as number)
+      const lo = Math.min(...ds), hi = Math.max(...ds)
+      const nPos = ds.filter((x: number) => x > 0).length
       rows.push({ label: `${v} − ${d.partner.replace('_', ' on ')}`, value: d.mean_delta, lo, hi, tone: v === r.selected.variant ? 'uv' : 'ink',
-        note: `mean over ${d.per_seed.length} matched seeds; whisker spans the widest per-seed 95% interval` })
+        note: `mean of ${ds.length} matched-seed pairs; whisker = lowest to highest pair; ${nPos} of ${ds.length} pairs favour attention` })
     }
     return rows
   }, [comp, r.selected.variant])
   const slices = (r.slices as Json[]).filter((s) => s.pr_auc_ci)
+  const seenS = slices.find((s) => s.slice.startsWith('uid seen')), unseenS = slices.find((s) => s.slice.startsWith('uid unseen'))
+  const uidNote = seenS && unseenS
+    ? `Accounts never seen in training score ${fmt.p(unseenS.pr_auc, 2)} against ${fmt.p(seenS.pr_auc, 2)} for known accounts, but fraud is ${fmt.pct(unseenS.prevalence, 1)} of new-account rows and ${fmt.pct(seenS.prevalence, 1)} of the rest${r.source === 'synth' ? ' (in the simulator, rings and synthetic identities arrive on fresh accounts)' : ''}.`
+    : ''
+  const cf = m.conformal['0.10']
+  const conformalNote = cf && cf.coverage_fraud < cf.target - 0.02
+    ? `At α = 0.10 fraud coverage fell short on the sealed test: ${fmt.pct(cf.coverage_fraud, 1)} against the ${fmt.pct(cf.target, 0)} target. The cut-offs were set on the validation period, which contained a card-testing wave, so its frauds look unlike the test period's and the exchangeability assumption fails. Reported, not tuned away.`
+    : cf ? `At α = 0.10 coverage held on the sealed test: ${fmt.pct(cf.coverage_fraud, 1)} of frauds and ${fmt.pct(cf.coverage_legit, 1)} of legitimate rows.` : ''
   const le = r.label_efficiency as Json[]
   const leSeries = useMemo(() => {
     if (!le?.length) return null
@@ -112,7 +122,7 @@ function Results({ r, meta }: { r: Json; meta: Json | null }) {
     <>
       <div className="spaced" style={{ maxWidth: '62rem' }}>
         <p style={{ fontFamily: 'var(--display)', fontSize: 'clamp(1.6rem, 2.6vw, 2.25rem)', lineHeight: 1.25, fontVariationSettings: "'opsz' 40", maxWidth: '34ch' }} className="num">
-          On {fmt.int(r.data.test.rows)} sealed transactions it was never tuned on, the selected model reaches a PR-AUC of{' '}
+          On {fmt.int(r.data.test.rows)} sealed transactions it was never tuned on, the selected model reaches a <span style={{ whiteSpace: 'nowrap' }}>PR-AUC</span> of{' '}
           <span style={{ whiteSpace: 'nowrap' }}>{fmt.p(m.pr_auc)}</span> (95% CI {fmt.p(m.pr_auc_ci.lo)} to {fmt.p(m.pr_auc_ci.hi)}).
           Always answering "legitimate" would score {fmt.p(m.prevalence)}.
         </p>
@@ -169,7 +179,8 @@ function Results({ r, meta }: { r: Json; meta: Json | null }) {
       <div className="spaced">
         <h3 className="sub">Does the transformer matter?</h3>
         <p className="sub-note">Each variant is compared with an identical model whose attention layers are deleted: same embeddings, head,
-          data and seeds. Δ PR-AUC on the sealed test, paired bootstrap. A whisker crossing zero means no supported difference, and that gets reported too.</p>
+          data and seeds. Each dot is the mean Δ PR-AUC on the sealed test over five matched seed pairs, and the whisker runs from the
+          lowest to the highest pair. If it crossed zero, some seeds would disagree, and that would be reported too.</p>
         <div className="grid g-main-side">
           <CIForest rows={ablRows} xLabel="Δ PR-AUC vs the same model without attention" zero={0} fmtV={(v) => fmt.signed(v, 4)} />
           <p className="sidenote">
@@ -229,8 +240,8 @@ function Results({ r, meta }: { r: Json; meta: Json | null }) {
       <div className="spaced grid g-2">
         <div className="block">
           <h3 className="sub">Where it is weaker</h3>
-          <p className="sub-note">PR-AUC by slice of the sealed test. New accounts, never seen in training, are the honest figure, because
-            labels propagate within an account and seen accounts are easier.</p>
+          <p className="sub-note">PR-AUC by slice of the sealed test. Compare slices with care: a random ranking scores the slice's own fraud
+            rate, so a slice with more fraud starts from a higher floor. {uidNote}</p>
           <CIForest rows={slices.map((s) => ({ label: `${s.slice} (${fmt.int(s.fraud)} fraud)`, value: s.pr_auc, lo: s.pr_auc_ci.lo, hi: s.pr_auc_ci.hi,
             tone: s.slice.startsWith('uid unseen') ? 'uv' : 'ink', note: `n = ${fmt.int(s.n)}, prevalence ${fmt.pct(s.prevalence, 1)}` }))} xLabel="PR-AUC (95% bootstrap CI)" domain={[0, 1]} />
         </div>
@@ -241,22 +252,27 @@ function Results({ r, meta }: { r: Json; meta: Json | null }) {
               <p className="sub-note">Labels arrive slowly in fraud, through chargebacks. The encoder is pretrained without labels (replaced-token detection on
                 train plus the unlabelled pool), then fine-tuned on a fraction of the labels. Test PR-AUC, mean ± sd over 3 seeds.</p>
               <LineChart series={leSeries} xLabel="Labelled share of the training set (%)" yLabel="Test PR-AUC" xLog xDomain={[1, 100]} height={280}
+                yDomain={[Math.min(...leSeries.flatMap((s) => s.points.map((p) => p.lo))) - 0.01, Math.max(...leSeries.flatMap((s) => s.points.map((p) => p.hi))) + 0.01]}
                 xFmt={(v) => `${v}%`} yFmt={(v) => fmt.p(v, 2)} />
             </>
           )}
           <h3 className="sub" style={{ marginTop: '2rem' }}>Conformal prediction sets</h3>
-          <p className="sub-note">Instead of one score, the model returns every label it cannot rule out at a chosen error rate. When both are possible, the row goes to a human.
-            The guarantee assumes the future looks like validation, so coverage is measured on the later, sealed test rather than assumed.</p>
+          <p className="sub-note">Instead of one score, the model returns every label it cannot rule out at a chosen error rate. If both labels
+            remain possible, or neither is typical, the row goes to a human. The guarantee assumes the future looks like validation, so
+            coverage is measured on the later, sealed test rather than assumed.</p>
           <table className="data">
-            <thead><tr><th>Error rate α</th><th className="r">target</th><th className="r">fraud covered</th><th className="r">legit covered</th><th className="r">sent to a human</th></tr></thead>
+            <thead><tr><th>Error rate α</th><th className="r">target</th><th className="r">fraud covered</th><th className="r">legit covered</th>
+              <th className="r">both possible</th><th className="r">neither typical</th></tr></thead>
             <tbody>
               {Object.entries(m.conformal).map(([a, c]: [string, any]) => (
                 <tr key={a}><td>{a}</td><td className="r">{fmt.pct(c.target, 0)}</td>
                   <td className="r" style={{ color: c.coverage_fraud >= c.target - 0.02 ? undefined : 'var(--fraud)' }}>{fmt.pct(c.coverage_fraud, 1)}</td>
-                  <td className="r">{fmt.pct(c.coverage_legit, 1)}</td><td className="r">{fmt.pct(c.share_uncertain, 1)}</td></tr>
+                  <td className="r" style={{ color: c.coverage_legit >= c.target - 0.02 ? undefined : 'var(--fraud)' }}>{fmt.pct(c.coverage_legit, 1)}</td>
+                  <td className="r">{fmt.pct(c.share_uncertain, 1)}</td><td className="r">{fmt.pct(c.share_empty, 1)}</td></tr>
               ))}
             </tbody>
           </table>
+          {conformalNote && <p className="sidenote" style={{ marginTop: '1rem' }}>{conformalNote}</p>}
         </div>
       </div>
     </>
@@ -283,12 +299,23 @@ function Robustness({ r }: { r: Json }) {
     points: rb.filter((x) => x.mode === mode && x.model === mdl).map((x) => ({ x: x.k * 100, y: x.pr_auc, lo: x.pr_auc - x.pr_auc_std, hi: x.pr_auc + x.pr_auc_std })),
   }))
   const all = rb.map((x) => x.pr_auc)
+  const at = (mode: string, mdl: string, k: number) => rb.find((x) => x.mode === mode && x.model === mdl && Math.abs(x.k - k) < 1e-9)?.pr_auc
+  const kMax = Math.max(...rb.map((x) => x.k))
+  const drop = (mode: string, mdl: string) => (at(mode, mdl, 0) ?? 0) - (at(mode, mdl, kMax) ?? 0)
+  const verdict = (mode: string, word: string) => {
+    const a = drop(mode, 'selected'), b = drop(mode, 'transformer removed')
+    return `${word} ${Math.round(kMax * 100)}% of tokens, PR-AUC falls by ${fmt.p(a, 3)} with attention and by ${fmt.p(b, 3)} without`
+  }
+  const worse = drop('noisy', 'selected') > drop('noisy', 'transformer removed')
   const yd: [number, number] = [Math.max(0, Math.min(...all) - 0.05), Math.min(1, Math.max(...all) + 0.03)]
   return (
     <div className="spaced">
       <h3 className="sub">Robust to missing and noisy fields?</h3>
       <p className="sub-note">The paper claims contextual embeddings degrade gracefully. On the sealed test, a share of every row's categorical tokens is blanked
-        (left) or swapped for a random real value from another row (right). Mean of 3 random masks each.</p>
+        (left) or swapped for a random real value from another row (right). Mean of 3 random masks each.
+        {' '}{verdict('missing', 'Blanking')}; {verdict('noisy', 'replacing')}.
+        {worse ? ' On this data the claim does not hold for noise: the attention model starts higher but degrades faster, because a wrong token is passed on to every other field it attends to.'
+          : ' On this data the attention model degrades no faster than the ablation.'}</p>
       <div className="grid g-2">
         <LineChart series={mk('missing')} xLabel="Tokens set to missing (%)" yLabel="Test PR-AUC" yDomain={yd} height={260} yFmt={(v) => fmt.p(v, 2)} />
         <LineChart series={mk('noisy')} xLabel="Tokens replaced with noise (%)" yLabel="Test PR-AUC" yDomain={yd} height={260} yFmt={(v) => fmt.p(v, 2)} />
