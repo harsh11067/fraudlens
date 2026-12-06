@@ -1,0 +1,31 @@
+{
+  "run_id": "LE005_pre_s0",
+  "variant": "V4",
+  "feature_set": "v3",
+  "use_transformer": true,
+  "d": 32,
+  "n_layers": 4,
+  "n_heads": 4,
+  "attn_drop": 0.2,
+  "ff_drop": 0.1,
+  "mlp_hidden": [
+    1024,
+    512
+  ],
+  "mlp_drop": 0.1,
+  "emb_dropout": 0.1,
+  "lr": 0.001,
+  "wd": 0.0001,
+  "pos_weight": 5.0,
+  "batch": 2048,
+  "epochs": 16,
+  "patience": 4,
+  "seed": 0,
+  "label_fraction": 0.05,
+  "train_rows": 0,
+  "shuffle_labels": false,
+  "pretrained": "/home/hash/mlproj/artifacts/models/rtd_v3/encoder.pt",
+  "encoder_lr_mult": 0.3,
+  "out_dir": "",
+  "extra": {}
+}

@@ -1,0 +1,92 @@
+# FraudLens
+
+**Fraud detection on tabular card transactions with a TabTransformer, built to be checked rather than believed.**
+
+FraudLens trains a TabTransformer (Huang et al., 2020) from scratch to rank card-not-present transactions by fraud
+risk. Around the model sits a web app where anyone can challenge it live on a **sealed test set**: you draw a
+transaction, make your own call, and both calls are locked with a SHA-256 commitment *before* the answer key is
+opened.
+
+> **Data note.** The repository ships with **FraudLens-Synth**, a simulator that reproduces the structure of the
+> IEEE-CIS Fraud Detection dataset (every named column plus V1–V114, the identity join, NaN patterns and account-level
+> label propagation). Kaggle's terms do not allow the real rows to be redistributed. Every page and report is badged
+> with its data source. `make all-ieee` reruns the whole pipeline on the real data (see below).
+
+<!-- RESULTS:START -->
+<!-- RESULTS:END -->
+
+## What is in here
+
+| | |
+|---|---|
+| **Model** | TabTransformer written from scratch in PyTorch: shared column embeddings, a pre-norm transformer that returns its attention maps, and numeric features joined after attention. Variants: V1 = as in the paper, V2 = + quantile-bucket tokens for numerics, V3 = + past-only velocity features, V4 = + self-supervised **replaced-token-detection pretraining**. |
+| **Ablation** | Every variant is paired with an identical model with the attention layers deleted (same embeddings, head, data and seeds), and compared on the sealed test with a paired bootstrap. |
+| **Protocol** | Chronological 70/15/15 split. The test labels live in a separate answer-key file that only two modules may open, which a unit test enforces. The selected model, threshold and file hashes are **pre-registered in a git commit** before the single test run. |
+| **Uncertainty** | Calibration (temperature / Platt / isotonic, chosen by cross-fitted Brier), alert-budget operating points, and **label-conditional conformal prediction sets** whose coverage is measured on the later test period. |
+| **Checks** | Shuffled-label, ID-only and time-only models; refit-free preprocessing; app-equals-offline; slices including unseen accounts; robustness to missing and noisy fields; label efficiency. |
+| **Web app** | Sealed-vault hero (87k points, three.js + GLSL), commit-and-reveal challenge with a hash-seeded guilloché seal, Merkle-committed batch test, blind mode, attention heatmaps and rollout, an engraved 3D risk terrain with counterfactual search, a scroll-driven ranking story, a contextual-embedding galaxy, live retraining over SSE, and CSV scoring with labels withheld. |
+
+Read **[TECHME.md](TECHME.md)** for the in-depth explanation of every technique. PLAN.md and `docs/` hold the
+original specifications.
+
+## Quick start
+
+```bash
+make setup          # venv (reuses system torch if present) + npm install
+make data           # simulate FraudLens-Synth and build the sealed split
+make train          # experiment matrix (~2 h on an RTX 3050 laptop GPU)
+make evaluate       # pre-register (git commit) -> one sealed-test run -> web export
+make web            # build the front-end
+make serve          # http://127.0.0.1:8000, fully offline
+make test
+```
+
+### On the real IEEE-CIS data
+
+```bash
+kaggle auth login   # once, then accept the rules at https://www.kaggle.com/c/ieee-fraud-detection/rules
+make all-ieee       # download, rebuild the split, retrain, re-evaluate, rebuild the site
+```
+
+The pipeline detects `data/raw/ieee/train_transaction.csv` and switches automatically. Never commit anything
+under `data/`; the `.gitignore` already excludes it.
+
+### Blind mode (for an examiner)
+
+In the app, *Challenge → Hold the answer key yourself* downloads 500 sealed rows and their answer key as two files.
+Keep the key, upload the rows under *Score a file*, export the predictions, then grade them without the server:
+
+```bash
+python scripts/score_predictions.py fraudlens_predictions.csv answer_key_seed42.csv
+```
+
+## Layout
+
+```
+src/fraudlens/
+  data/           synth.py (simulator) · features.py · build_splits.py · preprocess.py
+  models/         tab_transformer.py
+  train.py        training, RTD pretraining, run logging
+  calibrate.py    calibrators, thresholds, conformal sets
+  predict.py      inference, explanations, what-if, counterfactuals
+  evaluation/     metrics.py · evaluate.py (preregister | test) · export_web.py
+  challenge/      commit_log.py (hash commitments, Merkle trees) · reveal.py (the only app-side label reader)
+  server/app.py   FastAPI: API + built front-end
+web/src/          React + three.js + GLSL front-end
+scripts/          run_experiments.py · score_predictions.py
+tests/            leakage, schema, app = offline, past-only features, commit/reveal, determinism
+reports/          runs.csv, experiments.json, preregistration.md, results.{json,md}
+```
+
+## Limits
+
+Most IEEE-CIS columns are anonymised, so explanations rely on the few readable fields. Labels are partly
+account-level, so the unseen-account slice is the honest figure. E-commerce card data is not a bank ledger. There is
+no drift monitoring, chargeback feedback loop, latency target or fairness review, so this is a research prototype,
+not a production fraud system. Its scores are prompts for human review, never accusations.
+
+## References
+
+Huang, Khetan, Cvitkovic & Karnin (2020), *TabTransformer*, arXiv:2012.06678 · Clark et al. (2020), *ELECTRA* ·
+Angelopoulos & Bates (2021), *A Gentle Introduction to Conformal Prediction* · Jain & Wallace (2019), *Attention is
+not Explanation* · Abnar & Zuidema (2020), *Quantifying Attention Flow in Transformers* · IEEE-CIS Fraud Detection (Kaggle, 2019).

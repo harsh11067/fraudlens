@@ -1,0 +1,8 @@
+{
+  "val_pr_auc": 0.8678765138925368,
+  "val_roc_auc": 0.9666904305564975,
+  "best_epoch": 5,
+  "epochs_run": 9,
+  "train_rows": 20342,
+  "train_fraud": 688
+}

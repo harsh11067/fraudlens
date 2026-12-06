@@ -15,3 +15,6 @@ node_modules/
 web/dist/
 .DS_Store
 *.log
+artifacts/models/_preview/
+reports/web/
+reports/experiments.stdout

@@ -1,0 +1,31 @@
+{
+  "run_id": "search7_V2_s2",
+  "variant": "V2",
+  "feature_set": "v2",
+  "use_transformer": true,
+  "d": 64,
+  "n_layers": 2,
+  "n_heads": 4,
+  "attn_drop": 0.2,
+  "ff_drop": 0.1,
+  "mlp_hidden": [
+    1024,
+    512
+  ],
+  "mlp_drop": 0.3,
+  "emb_dropout": 0.1,
+  "lr": 0.0003,
+  "wd": 0.0001,
+  "pos_weight": 27.0,
+  "batch": 2048,
+  "epochs": 16,
+  "patience": 4,
+  "seed": 2,
+  "label_fraction": 1.0,
+  "train_rows": 0,
+  "shuffle_labels": false,
+  "pretrained": "",
+  "encoder_lr_mult": 0.3,
+  "out_dir": "",
+  "extra": {}
+}

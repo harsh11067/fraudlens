@@ -204,7 +204,8 @@ def train_run(cfg: TrainConfig, progress=None) -> Path:
             "hardware": torch.cuda.get_device_name(0) if DEV.type == "cuda" else "cpu",
             "git_commit": git_commit(), "data_manifest": json.loads((ARTIFACTS / "splits" / "manifest.json").read_text())["sha256"]}
     (out / "model_card.json").write_text(json.dumps(card, indent=2))
-    _append_runs_csv(cfg, metrics, card)
+    if not cfg.out_dir:                      # scratch runs (live retraining in the app) never enter the experiment log
+        _append_runs_csv(cfg, metrics, card)
     return out
 
 
@@ -248,9 +249,8 @@ def pretrain_rtd(cfg: TrainConfig, epochs: int = 10, p_replace: float = 0.3, out
         for i in range(0, n, bs):
             xb = X[perm[i:i + bs]]
             mask = torch.rand(xb.shape, device=DEV) < p_replace
-            donor = marg[torch.randint(0, len(marg), (len(xb),), device=DEV)]
-            # per-column independent donors: shuffle rows independently per column
-            donor = torch.gather(marg, 0, torch.randint(0, len(marg), xb.shape, device=DEV)) if xb.shape[1] else donor
+            # each cell gets an independent donor row -> replacement drawn from that column's train marginal
+            donor = torch.gather(marg, 0, torch.randint(0, len(marg), xb.shape, device=DEV))
             xr = torch.where(mask, donor, xb)
             target = (xr != xb).float()
             with torch.autocast(DEV.type, dtype=torch.bfloat16, enabled=DEV.type == "cuda"):

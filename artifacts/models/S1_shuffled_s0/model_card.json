@@ -1,0 +1,15 @@
+{
+  "run_id": "S1_shuffled_s0",
+  "variant": "S1",
+  "feature_set": "v3",
+  "params": 2737701,
+  "n_tokens": 55,
+  "n_numeric": 200,
+  "train_seconds": 115.2,
+  "hardware": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+  "git_commit": "f3dceae1978dcb3e8cf6b95a1ffd4bca988cef8e",
+  "data_manifest": {
+    "test_X": "33903f40095fd2d4ec9160a6bc3adb2fc989d6b746cae91cc68f375dc24440b6",
+    "answer_key": "a3d0d9cc3f1583dbe75a652999ff1f53017c5ad2f8f6ad8e035aba33701f66ed"
+  }
+}
