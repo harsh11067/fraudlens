@@ -29,7 +29,7 @@ from .. import ARTIFACTS, DATA, REPORTS, ROOT
 from ..challenge import reveal as rv
 from ..challenge.commit_log import Session, canonical, leaf, merkle_levels, merkle_proof, verify_proof
 from ..evaluation.metrics import at_budget, at_threshold, bootstrap, pr_auc, roc_auc
-from ..predict import EDITABLE, FraudLens, load_selected
+from ..predict import DEVICE_PRESETS, EDITABLE, INPUT_FIELDS, FraudLens, load_input, load_selected
 from ..train import TrainConfig, train_run
 
 app = FastAPI(title="FraudLens", version="0.4.0")
@@ -57,6 +57,13 @@ def lens() -> FraudLens:
 
 
 @lru_cache(maxsize=1)
+def input_lens() -> FraudLens:
+    """Scores typed-in transactions (Input lab). Same as lens() unless FRAUDLENS_INPUT_RUN_DIR is set."""
+    import os
+    return lens() if not os.environ.get("FRAUDLENS_INPUT_RUN_DIR") else load_input()
+
+
+@lru_cache(maxsize=1)
 def test_pool() -> pd.DataFrame:
     return pd.read_parquet(ARTIFACTS / "sealed" / "test_X.parquet").set_index("TransactionID", drop=False)
 
@@ -72,14 +79,14 @@ def results() -> dict:
     return json.loads(p.read_text()) if p.exists() else {}
 
 
-SESSIONS: dict[str, Session] = {}
-BATCHES: dict[str, dict] = {}
-
-
-def session(sid: str) -> Session:
-    if sid not in SESSIONS:
-        SESSIONS[sid] = Session(sid)
-    return SESSIONS[sid]
+def session(token: str | None) -> Session:
+    """The server keeps no sessions: the log arrives with each request as a signed token."""
+    try:
+        return Session.from_token(token)
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except Exception:
+        raise HTTPException(400, "malformed session token")
 
 
 def get_row(split: str, tid: int) -> pd.DataFrame:
@@ -107,8 +114,21 @@ def meta():
     man = json.loads((ARTIFACTS / "splits" / "manifest.json").read_text())
     return {"run_id": L.run_id, "variant": L.cfg.variant, "config": json.loads((L.run_dir / "config.json").read_text()),
             "card": card, "source": man["source"], "manifest": man, "threshold": L.th, "tokens": L.pp.token_names,
-            "n_numeric": len(L.pp.num_names), "editable": EDITABLE,
+            "n_numeric": len(L.pp.num_names), "editable": EDITABLE, "input_model": _input_meta(),
+            "live_training": _live_training(),
             "preregistration": (REPORTS / "preregistration.md").read_text() if (REPORTS / "preregistration.md").exists() else None}
+
+
+def _input_meta() -> dict:
+    IL = input_lens()
+    tpl = IL.template or {}
+    return {"run_id": IL.run_id, "variant": IL.cfg.variant, "feature_set": IL.cfg.feature_set,
+            "source": tpl.get("source"), "history_fields": IL.cfg.feature_set == "v3", "available": bool(tpl)}
+
+
+def _live_training() -> bool:
+    import os
+    return os.environ.get("FRAUDLENS_LIVE_TRAINING", "1") != "0" and (DATA / "processed" / "arrays").exists()
 
 
 @app.get("/api/results")
@@ -189,12 +209,11 @@ class NewSession(BaseModel):
 @app.post("/api/challenge/session")
 def new_session():
     s = Session()
-    SESSIONS[s.id] = s
-    return {"session_id": s.id}
+    return {"session_id": s.id, "token": s.token()}
 
 
 class Draw(BaseModel):
-    session_id: str
+    session_id: str | None = None
     seed: int
     mode: str = "enriched"
     index: int = 0
@@ -210,7 +229,7 @@ def draw(d: Draw):
 
 
 class Commit(BaseModel):
-    session_id: str
+    token: str
     TransactionID: int
     seed: int
     human_guess: str | None = None        # "fraud" | "legit" | None
@@ -219,29 +238,31 @@ class Commit(BaseModel):
 
 @app.post("/api/challenge/commit")
 def commit(c: Commit):
-    s = session(c.session_id)
+    s = session(c.token)
+    if c.TransactionID in rv.revealed_ids(s):
+        raise HTTPException(409, "this transaction's answer was already revealed in this session: draw another one")
     L = lens()
     sc = L.score(get_row("test", c.TransactionID)).iloc[0]
     rec = {"TransactionID": c.TransactionID, "seed": c.seed, "prob": round(float(sc.prob), 8), "decision": sc.decision,
            "band": sc.band, "conformal_set": sc.conformal_set, "human_guess": c.human_guess,
            "human_confidence": c.human_confidence, "run_id": L.run_id}
     out = s.commit(rec)
-    return out
+    return {**out, "token": s.token()}
 
 
 class Reveal(BaseModel):
-    session_id: str
+    token: str
     commit_hash: str
 
 
 @app.post("/api/challenge/reveal")
 def do_reveal(r: Reveal):
-    s = session(r.session_id)
+    s = session(r.token)
     try:
         res = rv.reveal(s, r.commit_hash)
     except PermissionError as e:
         raise HTTPException(403, str(e))
-    return {**res, "scoreboard": scoreboard(s)}
+    return {**res, "scoreboard": scoreboard(s), "token": s.token()}
 
 
 def scoreboard(s: Session) -> dict:
@@ -271,43 +292,57 @@ def scoreboard(s: Session) -> dict:
 
 
 class Batch(BaseModel):
-    session_id: str
+    token: str
     seed: int
     n: int = 2000
     sampling: str = "random"
+
+
+@lru_cache(maxsize=8)
+def _batch(seed: int, n: int, sampling: str) -> dict:
+    """A batch is fully determined by (seed, n, sampling): recomputing it must reproduce the committed root."""
+    ids = rv.sample_ids(seed, n, sampling)
+    sc = lens().score(test_pool().loc[ids].reset_index(drop=True))
+    probs = sc["prob"].to_numpy()
+    levels = merkle_levels([leaf(t, p) for t, p in zip(ids, probs)])
+    return {"ids": ids, "probs": probs, "levels": levels, "flagged": int((sc["decision"] == "flag").sum())}
+
+
+def _committed_batch(s: Session, root: str) -> dict:
+    e = next((e for e in s.entries() if e["type"] == "batch_commit" and e["root"] == root), None)
+    if e is None:
+        raise HTTPException(403, "batch root was not committed in this session")
+    B = _batch(int(e["seed"]), int(e["n_requested"]), e["sampling"])
+    if B["levels"][-1][0] != root:
+        raise HTTPException(409, "recomputing the batch did not reproduce the committed root")
+    return {**B, "sampling": e["sampling"]}
 
 
 @app.post("/api/challenge/batch")
 def batch_commit(b: Batch):
     if not 50 <= b.n <= 20000:
         raise HTTPException(400, "n must be between 50 and 20,000")
-    s = session(b.session_id)
-    ids = rv.sample_ids(b.seed, b.n, b.sampling)
-    pool = test_pool()
-    sc = lens().score(pool.loc[ids].reset_index(drop=True))
-    probs = sc["prob"].to_numpy()
-    leaves = [leaf(t, p) for t, p in zip(ids, probs)]
-    levels = merkle_levels(leaves)
-    root = levels[-1][0]
-    s.append({"type": "batch_commit", "root": root, "n": len(ids), "seed": b.seed, "sampling": b.sampling,
-              "ts_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
-    BATCHES[root] = {"ids": ids, "probs": probs, "levels": levels, "session": s.id, "sampling": b.sampling}
-    hist, _ = np.histogram(probs, bins=20, range=(0, 1))
-    return {"root": root, "n": len(ids), "flagged": int((sc["decision"] == "flag").sum()), "prob_histogram": hist.tolist(),
-            "depth": len(levels) - 1, "sampling": b.sampling}
+    if b.sampling not in ("random", "stratified", "enriched"):
+        raise HTTPException(400, "sampling must be random, stratified or enriched")
+    s = session(b.token)
+    B = _batch(b.seed, b.n, b.sampling)
+    root = B["levels"][-1][0]
+    s.append({"type": "batch_commit", "root": root, "n": len(B["ids"]), "n_requested": b.n, "seed": b.seed,
+              "sampling": b.sampling, "ts_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    hist, _ = np.histogram(B["probs"], bins=20, range=(0, 1))
+    return {"root": root, "n": len(B["ids"]), "flagged": B["flagged"], "prob_histogram": hist.tolist(),
+            "depth": len(B["levels"]) - 1, "sampling": b.sampling, "token": s.token()}
 
 
 class BatchReveal(BaseModel):
-    session_id: str
+    token: str
     root: str
 
 
 @app.post("/api/challenge/batch/reveal")
 def batch_reveal(b: BatchReveal):
-    if b.root not in BATCHES:
-        raise HTTPException(404, "unknown batch")
-    B = BATCHES[b.root]
-    s = session(b.session_id)
+    s = session(b.token)
+    B = _committed_batch(s, b.root)
     try:
         y = rv.reveal_batch(s, b.root, B["ids"]).astype(int)
     except PermissionError as e:
@@ -330,29 +365,39 @@ def batch_reveal(b: BatchReveal):
         note = "Enriched sampling changes prevalence, so PR-AUC is not comparable with the offline report (ROC-AUC is)."
     else:
         note = "The offline report does not exist yet. Run `make evaluate`, then repeat the batch to compare."
-    return {"live": live, "offline": comparison, "note": note}
+    return {"live": live, "offline": comparison, "note": note, "token": s.token()}
 
 
-@app.get("/api/challenge/proof/{root}/{tid}")
-def proof(root: str, tid: int):
-    B = BATCHES.get(root)
-    if not B or tid not in B["ids"]:
+class ProofReq(BaseModel):
+    token: str
+    root: str
+    TransactionID: int
+
+
+@app.post("/api/challenge/proof")
+def proof(r: ProofReq):
+    B = _committed_batch(session(r.token), r.root)
+    if r.TransactionID not in B["ids"]:
         raise HTTPException(404, "not in batch")
-    i = B["ids"].index(tid)
-    lf = leaf(tid, float(B["probs"][i]))
+    i = B["ids"].index(r.TransactionID)
+    lf = leaf(r.TransactionID, float(B["probs"][i]))
     pr = merkle_proof(B["levels"], i)
-    return {"TransactionID": tid, "prob": float(B["probs"][i]), "leaf": lf, "proof": pr, "root": root,
-            "verified": verify_proof(lf, pr, root)}
+    return {"TransactionID": r.TransactionID, "prob": float(B["probs"][i]), "leaf": lf, "proof": pr, "root": r.root,
+            "verified": verify_proof(lf, pr, r.root)}
 
 
-@app.get("/api/challenge/log/{sid}")
-def download_log(sid: str):
-    s = session(sid)
+class TokenOnly(BaseModel):
+    token: str
+
+
+@app.post("/api/challenge/log")
+def download_log(t: TokenOnly):
+    s = session(t.token)
     body = "\n".join(canonical(e) for e in s.entries())
-    footer = canonical({"type": "salt_disclosure", "session": sid, "salt": s.salt, "verification": s.verify_all(),
+    footer = canonical({"type": "salt_disclosure", "session": s.id, "salt": s.salt, "verification": s.verify_all(),
                         "how_to_verify": "sha256(canonical_json(record) + salt) == commit_hash for every commit"})
     return Response(body + "\n" + footer + "\n", media_type="application/x-ndjson",
-                    headers={"Content-Disposition": f'attachment; filename="fraudlens_challenge_{sid}.jsonl"'})
+                    headers={"Content-Disposition": f'attachment; filename="fraudlens_challenge_{s.id}.jsonl"'})
 
 
 @app.get("/api/challenge/blind/{seed}/{which}")
@@ -374,15 +419,30 @@ def blind(seed: int, which: str, n: int = 500, mode: str = "stratified"):
 
 class RowRef(BaseModel):
     split: str = "val"
-    TransactionID: int
+    TransactionID: int | None = None
+    fields: dict | None = None             # a typed-in transaction (Input lab) instead of a stored one
     edits: dict = {}
-    session_id: str | None = None
+    token: str | None = None              # challenge session: unlocks labels of rows revealed in it
+
+
+def _subject(ref: RowRef) -> tuple[FraudLens, pd.DataFrame]:
+    if ref.fields is not None:
+        L = input_lens()
+        try:
+            return L, L.row_from_fields(ref.fields)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+    if ref.TransactionID is None:
+        raise HTTPException(422, "give a TransactionID or the fields of a transaction")
+    return lens(), get_row(ref.split, ref.TransactionID)
 
 
 def _label_if_allowed(ref: RowRef):
+    if ref.fields is not None or ref.edits:
+        return None                      # hypothetical: there is no label
     if ref.split == "val":
         return int(val_pool().loc[ref.TransactionID, "isFraud"])
-    if ref.session_id and ref.TransactionID in rv.revealed_ids(session(ref.session_id)):
+    if ref.token and ref.TransactionID in rv.revealed_ids(session(ref.token)):
         return int(rv._key().loc[ref.TransactionID])
     return None          # sealed and not revealed in this session: never shown
 
@@ -397,6 +457,9 @@ def _warm_up():
             row = get_row("val", int(pool["TransactionID"].iloc[0]))
             lens().explain(row)
             lens().surface(row, np.array([10.0, 100.0]), np.array([3, 15]))
+            IL = input_lens()
+            if IL.template:
+                IL.explain(IL.row_from_fields({"TransactionAmt": 50, "ProductCD": "W"}))
         except Exception as e:                                   # never block startup on a warm-up failure
             print("warm-up skipped:", e)
     threading.Thread(target=go, daemon=True).start()
@@ -404,32 +467,35 @@ def _warm_up():
 
 @app.post("/api/explain")
 def explain(ref: RowRef):
-    row = get_row(ref.split, ref.TransactionID)
+    L, row = _subject(ref)
     if ref.edits:
-        row = lens().apply_edits(row, ref.edits)
-    ex = lens().explain(row)
-    return {**ex, "features": readable(row), "label": None if ref.edits else _label_if_allowed(ref),
-            "tokens_names": lens().pp.token_names, "hypothetical": bool(ref.edits)}
+        row = L.apply_edits(row, ref.edits)
+    ex = L.explain(row)
+    return {**ex, "features": readable(row), "label": _label_if_allowed(ref), "tokens_names": L.pp.token_names,
+            "hypothetical": bool(ref.edits) or ref.fields is not None, "run_id": L.run_id,
+            "n_unknown_tokens": int(L.tensors(L.prepare(row)[0])["n_unknown"][0])}
 
 
 @app.post("/api/whatif")
 def whatif(ref: RowRef):
-    return lens().whatif(get_row(ref.split, ref.TransactionID), ref.edits)
+    L, row = _subject(ref)
+    return L.whatif(row, ref.edits)
 
 
 @app.post("/api/surface")
 def surface(ref: RowRef):
-    row = get_row(ref.split, ref.TransactionID)
+    L, row = _subject(ref)
     amounts = np.round(np.logspace(0, np.log10(5000), 40), 2)
     hours = np.arange(24)
-    grid = lens().surface(row, amounts, hours, ref.edits)
+    grid = L.surface(row, amounts, hours, ref.edits)
     return {"amounts": amounts.tolist(), "hours": hours.tolist(), "prob": np.round(grid, 5).tolist(),
-            "threshold": lens().th["t_f1"], "origin": readable(row), "hypothetical": True}
+            "threshold": L.th["t_f1"], "origin": readable(row), "hypothetical": True}
 
 
 @app.post("/api/counterfactual")
 def counterfactual(ref: RowRef):
-    return lens().counterfactual(get_row(ref.split, ref.TransactionID))
+    L, row = _subject(ref)
+    return L.counterfactual(row)
 
 
 @app.get("/api/featured")
@@ -446,10 +512,28 @@ def options():
         "DeviceInfo": ["Windows", "iOS Device", "MacOS", "SM-G930V Build/NRD90M", "Moto G (5) Build/NPP25.137-82", "Linux", "rv:11.0"]}
 
 
+@app.get("/api/input/options")
+def input_options():
+    """Choices for the Input lab, from the vocabulary of the model that scores typed-in transactions."""
+    IL = input_lens()
+    pp, tpl = IL.pp, IL.template or {}
+    voc = lambda c, k: [_clean(v) for v in pp.vocabs.get(c, [])[:k]]  # noqa: E731
+    prods = tpl.get("products", {})
+    return {"fields": INPUT_FIELDS, "ProductCD": voc("ProductCD", 8), "card4": voc("card4", 6), "card6": voc("card6", 4),
+            "P_emaildomain": voc("P_emaildomain", 18), "R_emaildomain": voc("R_emaildomain", 18),
+            "addr1": voc("addr1", 8), "device": list(DEVICE_PRESETS),
+            "D1_typical": {k: v["transaction"].get("D1") for k, v in prods.items()},
+            "product_rows": {k: v["rows"] for k, v in prods.items()}, "threshold": IL.th["t_f1"] if IL.th else None,
+            "bands": {k: IL.th[k] for k in ("t_b1", "t_b2") if IL.th and k in IL.th}, **_input_meta()}
+
+
 # ---------------------------------------------------------------- live retrain (SSE)
 
 @app.get("/api/retrain")
 async def retrain(seed: int = 0, rows: int = 100_000, epochs: int = 3, variant: str = "V2"):
+    if not _live_training():
+        raise HTTPException(503, "Live retraining needs the training arrays and a GPU, so it runs only on a local "
+                                 "install (make serve). The curves below are the recorded training runs.")
     rows = int(np.clip(rows, 5_000, 300_000)); epochs = int(np.clip(epochs, 1, 8))
     q: queue.Queue = queue.Queue()
     sel_cfg = lens().cfg

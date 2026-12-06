@@ -8,6 +8,9 @@ Outputs in reports/web/:
   importance.json     global occlusion importance: Δ val PR-AUC when each token is set to <MISSING>
   training.json       per-epoch training curves of the selected run and its partner
   featured.json       a few val transactions worth investigating (high / borderline / low score)
+
+Also artifacts/splits/input_template.json: per-product typical values for the Input lab (aggregates of
+the training split, see predict.build_input_template).
 """
 
 from __future__ import annotations
@@ -20,15 +23,23 @@ import torch
 
 from .. import ARTIFACTS, DATA, REPORTS
 from ..data.preprocess import MISSING
-from ..predict import FraudLens
+from ..predict import FraudLens, build_input_template
 from .metrics import pr_auc
 
 OUT = REPORTS / "web"
 MODELS = ARTIFACTS / "models"
 
 
+def write_input_template():
+    man = json.loads((ARTIFACTS / "splits" / "manifest.json").read_text())
+    train = pd.read_parquet(DATA / "processed" / "train.parquet")
+    tpl = build_input_template(train, man["source"])
+    (ARTIFACTS / "splits" / "input_template.json").write_text(json.dumps(tpl, indent=1, default=float))
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    write_input_template()
     import os
     if os.environ.get("FRAUDLENS_RUN"):                      # local preview only; never used for the report
         sel = {"run_id": os.environ["FRAUDLENS_RUN"], "ablation_run": os.environ.get("FRAUDLENS_PARTNER", os.environ["FRAUDLENS_RUN"])}

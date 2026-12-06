@@ -6,15 +6,23 @@ so anyone can recompute every hash and confirm no prediction was edited after a 
 
 Batch mode commits a single Merkle root over leaves sha256("TransactionID|prob"); any single
 prediction can later be proven to be part of the committed batch with a log2(n)-long proof.
+
+The server keeps no session state. The log travels with the browser as a token signed with a
+server secret (HMAC-SHA256), so it works on stateless hosting and the browser cannot edit it.
+The salt is derived from the same secret and the session id, so it never travels in the token.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import hmac
 import json
+import os
 import secrets
 import time
-from pathlib import Path
+import zlib
+from functools import lru_cache
 
 from .. import ARTIFACTS
 
@@ -60,27 +68,55 @@ def verify_proof(leaf_hash: str, proof: list[dict], root: str) -> bool:
     return cur == root
 
 
-class Session:
-    """One challenge session = one salt + one append-only jsonl log."""
-
-    def __init__(self, session_id: str | None = None):
+@lru_cache(maxsize=1)
+def _secret() -> bytes:
+    """FRAUDLENS_SECRET in production; locally a random secret kept under artifacts/ so tokens survive restarts."""
+    env = os.environ.get("FRAUDLENS_SECRET")
+    if env:
+        return env.encode()
+    try:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
-        self.id = session_id or secrets.token_hex(6)
-        self.path = LOG_DIR / f"{self.id}.jsonl"
-        self.salt_path = LOG_DIR / f"{self.id}.salt"
-        if not self.salt_path.exists():
-            self.salt_path.write_text(secrets.token_hex(16))
-        self.salt = self.salt_path.read_text().strip()
-        self.batches: dict[str, dict] = {}
+        p = LOG_DIR / ".secret"
+        if not p.exists():
+            p.write_text(secrets.token_hex(32))
+        return p.read_text().strip().encode()
+    except OSError:              # read-only filesystem and no FRAUDLENS_SECRET: tokens last for this process only
+        return secrets.token_bytes(32)
 
+
+def _sign(payload: str) -> str:
+    return hmac.new(_secret(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+class Session:
+    """One challenge session = one salt + one append-only log, carried as a signed token."""
+
+    def __init__(self, session_id: str | None = None, entries: list[dict] | None = None):
+        self.id = session_id or secrets.token_hex(6)
+        self.salt = hmac.new(_secret(), f"salt|{self.id}".encode(), hashlib.sha256).hexdigest()[:32]
+        self._entries: list[dict] = list(entries or [])
+
+    # ---- token (the whole state of a session)
+    def token(self) -> str:
+        payload = base64.urlsafe_b64encode(zlib.compress(canonical({"id": self.id, "entries": self._entries}).encode())).decode()
+        return f"{payload}.{_sign(payload)}"
+
+    @classmethod
+    def from_token(cls, token: str | None) -> "Session":
+        if not token or "." not in token:
+            raise PermissionError("missing session token: start a session first")
+        payload, sig = token.rsplit(".", 1)
+        if not hmac.compare_digest(sig, _sign(payload)):
+            raise PermissionError("session token signature does not match: the log was altered")
+        state = json.loads(zlib.decompress(base64.urlsafe_b64decode(payload)))
+        return cls(state["id"], state["entries"])
+
+    # ---- log
     def append(self, entry: dict):
-        with open(self.path, "a") as f:
-            f.write(canonical(entry) + "\n")
+        self._entries.append(entry)
 
     def entries(self) -> list[dict]:
-        if not self.path.exists():
-            return []
-        return [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()]
+        return [dict(e) for e in self._entries]
 
     def commit(self, record: dict) -> dict:
         record = {**record, "ts_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "session": self.id}
@@ -89,17 +125,17 @@ class Session:
         return {"record": record, "commit_hash": commit_hash}
 
     def find_commit(self, commit_hash: str) -> dict | None:
-        for e in self.entries():
+        for e in self._entries:
             if e["type"] == "commit" and e["commit_hash"] == commit_hash:
                 return e
         return None
 
     def is_revealed(self, commit_hash: str) -> bool:
-        return any(e["type"] == "reveal" and e["commit_hash"] == commit_hash for e in self.entries())
+        return any(e["type"] == "reveal" and e["commit_hash"] == commit_hash for e in self._entries)
 
     def verify_all(self) -> dict:
         ok, bad = 0, []
-        for e in self.entries():
+        for e in self._entries:
             if e["type"] == "commit":
                 if h(canonical(e["record"]) + self.salt) == e["commit_hash"]:
                     ok += 1
