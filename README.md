@@ -7,12 +7,28 @@ risk. Around the model sits a web app where anyone can challenge it live on a **
 transaction, make your own call, and both calls are locked with a SHA-256 commitment *before* the answer key is
 opened.
 
-**Live:** https://fraudlens-two-iota.vercel.app (FraudLens-Synth model; see *Hosting* below).
+**Live:** https://fraudlens-two-iota.vercel.app (challenge on FraudLens-Synth; typed-in transactions scored by the IEEE-CIS model; see *Hosting* below).
 
 > **Data note.** The repository ships with **FraudLens-Synth**, a simulator that reproduces the structure of the
 > IEEE-CIS Fraud Detection dataset (every named column plus V1–V114, the identity join, NaN patterns and account-level
 > label propagation). Kaggle's terms do not allow the real rows to be redistributed. Every page and report is badged
 > with its data source. `make all-ieee` reruns the whole pipeline on the real data (see below).
+
+## Results on the real IEEE-CIS data (sealed test, one pre-registered run)
+
+| | Sealed test (88,581 rows, 3.48% fraud) |
+|---|---|
+| **PR-AUC** (primary) | **0.465** (95% CI 0.446–0.482; random = 0.035) |
+| ROC-AUC | 0.850 (0.841–0.858) |
+| Recall when reviewing the top 1% / 2% / 5% | 24% / 38% / 54% (precision 85% / 65% / 38%) |
+| Attention vs. the same model without it | Δ PR-AUC −0.0085 (−0.018 to +0.001): **not confirmed on real data** |
+| Pretraining with 1% / 5% of labels | 0.260 → 0.353 / 0.314 → 0.417 PR-AUC (scratch → RTD-pretrained) |
+| Shuffled-label check | **failed** (0.105 vs 0.035): caused by early stopping on true validation labels, see TECHME §22.17 |
+
+Selected on validation: **V2**, run `search3_V2_s3`. V4 (pretrained) scored higher on test (0.497 vs 0.475, 5-seed
+means), but the selection was frozen first. Full tables: [reports/ieee/results.md](reports/ieee/results.md). The site
+shows these as aggregates (*Evidence → IEEE-CIS*), and the IEEE model scores what visitors type under *Write a
+transaction*. The challenge uses the simulator, because IEEE-CIS rows may not be republished.
 
 <!-- RESULTS:START -->
 ## Results (FraudLens-Synth, sealed test, one pre-registered run)

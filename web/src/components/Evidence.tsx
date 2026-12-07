@@ -161,6 +161,8 @@ function Results({ r, meta }: { r: Json; meta: Json | null }) {
         <p className="muted">
           Variant {r.selected.variant}, run <span className="mono">{r.selected.run_id}</span>, pre-registered and then scored once.
           {synth && <> <b style={{ color: 'var(--gold)' }}>The data is FraudLens-Synth</b>, a simulator with the IEEE-CIS schema, so these numbers show the pipeline works but say nothing yet about real-world fraud.</>}
+          {r.source === 'ieee' && <> <b>The data is IEEE-CIS</b>: real card-not-present payments from the 2019 Kaggle competition, split by time.
+            Its rows may not be republished, so everything here is an aggregate of the sealed test.</>}
         </p>
       </div>
 
@@ -252,6 +254,15 @@ function Results({ r, meta }: { r: Json; meta: Json | null }) {
               <tr><td>S5: app equals offline</td><td>web scores = report scores</td><td className="r">pytest</td><td className="faint">in CI</td></tr>
             </tbody>
           </table>
+          {!r.sanity.S1.pass && r.source === 'ieee' && (
+            <p className="sidenote" style={{ marginTop: '1rem' }}>
+              <strong>S1 failed, and the cause is in the check, not the data.</strong> Across its six epochs the shuffled-label
+              model's validation ROC-AUC swung from 0.71 to 0.40: its output is an arbitrary direction through the data,
+              and on IEEE-CIS almost any direction correlates with fraud, with one sign or the other. Early stopping picked
+              the epoch by validation PR-AUC on the true labels, so it kept a favourable sign. No label reaches training.
+              The check should use a fixed final epoch; that change comes after this pre-registered run, not inside it.
+            </p>
+          )}
           <p className="sub-note" style={{ marginTop: '1rem' }}>
             The split is chronological: train on the past, validate on the next 15%, test on the last 15%. Labels for the
             test rows live in a separate file that only the evaluation script and the reveal endpoint may open, and a unit test scans the code to enforce it.

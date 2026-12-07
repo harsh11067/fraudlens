@@ -600,3 +600,58 @@ pre-registration, so it is reported rather than changed.
 **11. The ID-only and time-only sanity models output a constant** (ROC-AUC exactly 0.5). Neither feature, alone and
 standardised, carried enough signal to beat the class prior, so the network learnt the base rate. On real
 IEEE-CIS, expect a small lift for TransactionDT because fraud drifts over time.
+
+### On the real IEEE-CIS data
+
+The same protocol was run on IEEE-CIS (590,540 labelled transactions, split 70/15/15 by time): the same search,
+the same 5-seed variants and ablation partners, RTD pretraining, label efficiency and sanity models. The selection
+was pre-registered (`reports/ieee/preregistration.md`, a local git commit) and the sealed test was scored once.
+Results are in `reports/ieee/results.md`; the site shows them under *Evidence → IEEE-CIS*. Only aggregates are
+published, and no row.
+
+**12. PR-AUC 0.465 (95% CI 0.446–0.482; day-block 0.419–0.510) against a base rate of 0.035; ROC-AUC 0.850.**
+That is 13× the base rate, and far below the simulator's 0.83. The simulator was easier than real fraud: its fraud
+followed rules the model could learn exactly. For calibration of expectations, the Kaggle leaderboard reported
+ROC-AUC (about 0.94–0.96 at the top), not PR-AUC. That was on a random test split with heavy feature engineering
+and boosted trees, and it scored the private leaderboard on later data. A plain TabTransformer on a strict
+chronological split, with no target encoding and no account-level aggregation, is not comparable with that.
+
+**13. Attention does not help the selected model here.** The selected V2 run against its partner without attention:
+Δ PR-AUC −0.0085 (−0.018 to +0.001), and Δ ROC-AUC −0.015 (−0.020 to −0.009). Across 5 seeds the means still
+lean towards attention (V2 +0.011, V3 +0.011, V4 +0.033 PR-AUC), so the honest summary is "a small, seed-dependent
+effect that the single pre-registered comparison does not confirm". On the simulator all 20 pairs agreed. Real data
+does not reproduce it.
+
+**14. V4 (pretrained) is again the best on test** (0.497 ± 0.009 against the selected V2's 0.475 ± 0.009). Its mean
+validation PR-AUC was 0.003 lower, so the frozen rule picked V2. The same thing happened on the simulator. Two
+datasets in a row suggest that validation PR-AUC underrates pretraining. Whether that holds is a question for the
+next pre-registration, not a reason to change this one.
+
+**15. Pretraining pays off strongly when labels are scarce.** With 1% of labels: 0.260 → 0.353 PR-AUC. With 5%:
+0.314 → 0.417 (the pretrained model with 5% of labels beats the scratch model with 25%). With 100%: 0.470 → 0.496.
+This is the clearest positive result on real data.
+
+**16. Robustness is worse with attention, on both kinds of corruption.** At 50% of tokens corrupted, the selected
+model falls to 0.352 (missing) and 0.304 (noisy). The model without attention falls to 0.388 and 0.381. On the
+simulator, attention was worse only under noise. The mechanism of §22.6 applies to blanking too once fields
+interact this much.
+
+**17. The shuffled-label sanity check S1 failed (PR-AUC 0.105 against 0.035), and the cause is the check.** No
+label reaches training: the shuffle is a full row permutation. The shuffled model's validation ROC-AUC swung over
+six epochs: 0.71, 0.56, 0.64, 0.46, 0.40, 0.41. Its output is an arbitrary direction through the data, and on
+IEEE-CIS almost any direction correlates with fraud, in one sign or the other. Early stopping chose the epoch by
+validation PR-AUC on the *true* labels, so it kept a favourable sign. Ruled out: novelty alone. Within rows with
+no unknown tokens, the shuffled model still reaches ROC-AUC 0.64. The fix is to train S1 for a fixed number of
+epochs and keep the last. It was found after the test run, so it is reported, not applied.
+
+**18. Fraud is concentrated where identity data exists.** PR-AUC 0.659 with identity against 0.170 without; product
+C 0.723 and R 0.702 against W 0.162 (W is 78% of rows). Most of the remaining difficulty is in plain web purchases
+with no device data. That is where better features (account-level aggregates) would help most.
+
+**19. Accuracy is a trap again.** 96.30% accuracy at the F1 threshold is *below* the 96.52% you would get by
+calling everything legitimate. PR-AUC and alert-budget recall are the honest measures. At a 1% alert budget the
+model catches 24% of fraud with 85% precision.
+
+**20. Conformal coverage held for both classes at α = 0.20, and fell short by 3–4 points at α = 0.10**
+(fraud 86.9%, legit 86.6%). With weaker separation, a third of test rows (34%) get the set {fraud, legit}, so
+"uncertain", at α = 0.10. That is the honest output for a model of this strength: a reviewer queue, not a verdict.

@@ -63,8 +63,8 @@ function RiskScale({ p, trail, th, bands }: { p: number | null; trail: number[];
           <text x={x(t)} y={base + 22} textAnchor="middle" className="tick">{t < 0.01 ? `${(t * 100).toFixed(1)}%` : `${Math.round(t * 100)}%`}</text>
         </g>
       ))}
-      <line x1={x(th)} x2={x(th)} y1={base - 44} y2={base + 8} stroke="var(--fraud)" strokeWidth={1.4} />
-      <text x={x(th) + 5} y={base - 40} className="flag">flag above {fmt.pct(th, 0)}</text>
+      <line x1={x(th)} x2={x(th)} y1={base - 56} y2={base + 8} stroke="var(--fraud)" strokeWidth={1.4} />
+      <text x={x(th) + 5} y={base - 50} className="flag">flag above {fmt.pct(th, 0)}</text>
       {trail.map((q, i) => (
         <g key={i} opacity={0.25 + (0.5 * (i + 1)) / Math.max(1, trail.length)}>
           <line x1={x(q)} x2={x(q)} y1={base - 22} y2={base} stroke="var(--ink-2)" strokeWidth={1} />
@@ -141,7 +141,7 @@ export default function InputLab({ onInspect }: { onInspect: (s: Subject) => voi
 
       <div className="row tight" style={{ marginBottom: '1.1rem' }}>
         <span className="faint" style={{ fontSize: 'var(--t-s)', marginRight: '0.3rem' }}>Start from</span>
-        {EXAMPLES.map(([name, ch]) => (
+        {EXAMPLES.filter(([, ch]) => o.history_fields || !Object.keys(ch).some((k) => k.startsWith('cnt_'))).map(([name, ch]) => (
           <button key={name} className="chip" onClick={() => setFields({ ...START, ...ch })}>{name}</button>
         ))}
       </div>
